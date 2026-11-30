@@ -19,6 +19,7 @@ Get a running API in 5 minutes:
 ```bash
 git clone https://github.com/14mdzk/goscratch.git
 cd goscratch
+cp .env.example .env    # Sets REDIS_ENABLED=false; replace JWT_SECRET (e.g. openssl rand -base64 48)
 make install-tools
 make docker-up
 make migrate-up
@@ -27,8 +28,8 @@ make dev
 ```
 
 Then visit:
-- Health check: http://localhost:3000/healthz/live
-- API docs: http://localhost:3000/docs
+- Health check: http://localhost:8080/healthz/live
+- API docs: http://localhost:8080/docs
 
 Test credentials (from seeded data):
 
@@ -78,6 +79,8 @@ Design decisions documented in `docs/adr/`.
 .
 ├── cmd/
 │   ├── api/                     # API server entry point
+│   ├── openapi-drift/           # OpenAPI spec drift checker
+│   ├── scaffold/                # Module scaffolding generator
 │   └── worker/                  # Background job worker entry point
 ├── config/
 │   └── config.default.json      # Default configuration (JSON layer)
@@ -144,7 +147,7 @@ Goscratch uses a **3-layer configuration system** (each layer overrides the prev
 
 | Setting | Default | Environment Variable |
 |---------|---------|---------------------|
-| App port | `3000` | `PORT` |
+| App port | `8080` | `SERVER_PORT` |
 | Database host | `localhost` | `DB_HOST` |
 | JWT secret | *(insecure)* | `JWT_SECRET` |
 | Redis | disabled | `REDIS_ENABLED=true` |
@@ -209,7 +212,7 @@ Production configs in `deploy/`:
 
 | Component | Technology |
 |-----------|-----------|
-| Language | Go 1.25+ |
+| Language | Go 1.27+ |
 | Web framework | Fiber v2 |
 | Database | PostgreSQL 18+ |
 | SQL generation | SQLC |

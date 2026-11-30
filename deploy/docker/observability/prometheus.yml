@@ -8,6 +8,8 @@ scrape_configs:
       - targets: ["localhost:9090"]
 
   - job_name: "goscratch-api"
+    # Note: API binds /metrics to 127.0.0.1:${METRICS_PORT:-9090} by default;
+    # scraping from a container requires host/sidecar networking or exposing 9090 explicitly.
     static_configs:
-      - targets: ["host.docker.internal:3000"]
+      - targets: ["host.docker.internal:9090"]
     metrics_path: "/metrics"

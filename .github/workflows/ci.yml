@@ -32,6 +32,9 @@ jobs:
       - name: Run casbin SQL lint guard
         run: bash scripts/lint-casbin-sql.sh
 
+      - name: Run migration fixture sync guard
+        run: bash scripts/lint-migration-fixture.sh
+
       - name: Run OpenAPI drift gate
         run: go run ./cmd/openapi-drift
 
