@@ -24,6 +24,7 @@ type TracerConfig struct {
 	Environment    string
 	Endpoint       string // OTLP endpoint (e.g., "localhost:4318")
 	Enabled        bool
+	Insecure       bool // Disable TLS for local/plaintext OTLP collectors; defaults to false (TLS)
 }
 
 // InitTracer initializes the OpenTelemetry tracer
@@ -35,19 +36,24 @@ func InitTracer(ctx context.Context, cfg TracerConfig) (func(context.Context) er
 	}
 
 	// Create OTLP exporter
-	exporter, err := otlptracehttp.New(ctx,
+	opts := []otlptracehttp.Option{
 		otlptracehttp.WithEndpoint(cfg.Endpoint),
-		otlptracehttp.WithInsecure(), // Use WithTLSCredentials for production
-	)
+	}
+	if cfg.Insecure {
+		opts = append(opts, otlptracehttp.WithInsecure())
+	}
+	exporter, err := otlptracehttp.New(ctx, opts...)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create OTLP exporter: %w", err)
 	}
 
-	// Create resource with service info
+	// Create resource with service info (match resource.Default().SchemaURL() so
+	// SDK minor bumps via Dependabot cannot cause SchemaURL merge conflicts).
+	defaultRes := resource.Default()
 	res, err := resource.Merge(
-		resource.Default(),
+		defaultRes,
 		resource.NewWithAttributes(
-			semconv.SchemaURL,
+			defaultRes.SchemaURL(),
 			semconv.ServiceName(cfg.ServiceName),
 			semconv.ServiceVersion(cfg.ServiceVersion),
 			attribute.String("environment", cfg.Environment),

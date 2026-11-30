@@ -171,6 +171,7 @@ type MetricsConfig struct {
 type TracingConfig struct {
 	Enabled  bool   `json:"enabled" env:"TRACING_ENABLED"`
 	Endpoint string `json:"endpoint" env:"TRACING_ENDPOINT"`
+	Insecure bool   `json:"insecure" env:"TRACING_INSECURE"`
 }
 
 type EmailConfig struct {

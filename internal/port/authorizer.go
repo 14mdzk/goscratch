@@ -42,12 +42,19 @@ type PolicyManager interface {
 	SavePolicy() error
 }
 
-// Authorizer is the full lifecycle-managed authorization port wired at the
-// composition root. Consumers that only check permissions should depend on
-// Enforcer instead.
-type Authorizer interface {
+// PolicyEnforcer combines Enforcer and PolicyManager without adapter Start/Close
+// lifecycle methods, allowing role management modules to manage RBAC policies
+// without coupling to adapter lifecycle.
+type PolicyEnforcer interface {
 	Enforcer
 	PolicyManager
+}
+
+// Authorizer is the full lifecycle-managed authorization port wired at the
+// composition root. Consumers that only check permissions should depend on
+// Enforcer instead, and role management consumers on PolicyEnforcer.
+type Authorizer interface {
+	PolicyEnforcer
 
 	// Lifecycle
 	Start(ctx context.Context) error

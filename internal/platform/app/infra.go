@@ -115,6 +115,7 @@ func initTracer(ctx context.Context, cfg *config.Config, log *logger.Logger) fun
 		Environment:    cfg.App.Env,
 		Endpoint:       cfg.Observability.Tracing.Endpoint,
 		Enabled:        true,
+		Insecure:       cfg.Observability.Tracing.Insecure,
 	})
 	if err != nil {
 		log.Warn("Failed to initialize tracing", "error", err)

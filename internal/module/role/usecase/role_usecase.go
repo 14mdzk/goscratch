@@ -13,14 +13,14 @@ import (
 // Returned via the UseCase interface; the concrete type is unexported so
 // callers depend on the interface (enables the audit decorator pattern).
 type roleUseCase struct {
-	authorizer port.Authorizer
+	authorizer port.PolicyEnforcer
 }
 
 // compile-time assertion that roleUseCase satisfies UseCase.
 var _ UseCase = (*roleUseCase)(nil)
 
 // NewUseCase creates a new role use case.
-func NewUseCase(authorizer port.Authorizer) UseCase {
+func NewUseCase(authorizer port.PolicyEnforcer) UseCase {
 	return &roleUseCase{
 		authorizer: authorizer,
 	}
