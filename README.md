@@ -203,7 +203,7 @@ Production configs in `deploy/`:
 - `docs/adr/` -- Architecture decision records (13 ADRs)
 - `docs/recipes/` -- Optional add-on recipes (e.g., restoring PostGIS + spatial packages from `archive/postgis-v1.x`)
 - `archive/audit-v1.x` branch -- Historical v1.0–v1.3 pre-ship audit findings, per-PR scope files, and punch-list ledgers (archived out of `main`)
-- `CHANGELOG.md` -- Release history (current: v1.3.0)
+- `CHANGELOG.md` -- Release history (current: v1.4.0)
 - `/docs` -- Interactive API explorer (Scalar, runtime)
 - `/healthz/live` & `/healthz/ready` -- Liveness and readiness endpoints
 - `/metrics` -- Prometheus metrics (bound to `127.0.0.1` since v1.1.0)

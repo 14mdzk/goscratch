@@ -380,7 +380,18 @@ Inherits v1.1/v1.2 out-of-scope (circuit breakers, event bus, plugin adapters, g
 
 ---
 
-## v1.4+ - Future Prospects (uncommitted, needs discussion)
+## v1.4 - Architecture Hardening, Optional PostGIS & Deploy Parity (RELEASED 2026-11-30)
+
+Shipped across PRs `#154`–`#169` to leave `main` clean and production-ready as a GitHub template starter kit:
+
+- **Architecture & Lifecycle (`#155`, `#156`, `#158`, `#159`, `#160`, `#169`):** Split `internal/platform/app/app.go` into `infra.go` / `http.go` / `modules.go`, shared worker registration (`handlers.RegisterDefault`), built-time `version.Version`, single injected JWT `authMiddleware`, `port.Transactor` + `user/usecase.UserRepo` decoupling, compile-time `auth/usecase.Service`, segregated `RateLimiter` / `Enforcer` / `PolicyEnforcer` ports, bounded `App.Shutdown` goroutine phase timeouts, and configurable OTLP TLS (`TRACING_INSECURE`).
+- **Fail-Fast Infrastructure (`#157`, ADR-012):** Enabled Redis, S3 (`bucket` check), and unknown `storage.mode` values fail boot cleanly with partial-boot resource cleanup.
+- **Starter-Kit Polish & Optional PostGIS (`#154`, `#162`, `#163`, `#165`, ADR-013):** Archived v1.x `docs/audit/` (`archive/audit-v1.x`) and PostGIS/geo (`archive/postgis-v1.x` + tag `v1.3-postgis`), retained continuous `SELECT 1;` no-op `000004_postgis` stubs, defaulted Compose/testcontainers to multi-arch Debian `postgres:18` (`docs/recipes/postgis.md`), and upgraded `cmd/scaffold` (`make new-module`) to emit full 10-file CRUD modules with unit tests.
+- **Security, Deploy Parity & CI (`#161`, `#166`, `#167`, `#168`):** Bumped Go to `1.27.4` (0 `govulncheck` findings), aligned `:8080` / `SERVER_PORT` / `.env` templates / Nginx / Prometheus / `QUICKSTART.md` / `Makefile`, reached 100% handler test coverage on `auth`/`user`/`job`, made `user/repository` integration tests hermetic, and added `Integration (Postgres)` + scaffold smoke checks to CI.
+
+---
+
+## v1.5+ - Future Prospects (uncommitted, needs discussion)
 
 Tracked so they are not re-debated each cycle. None are sliced or scheduled. Each needs a design discussion + an ADR before any slicing PR. Promotion criteria: a real first consumer asks, or a v1.x audit surfaces it as a blocker.
 

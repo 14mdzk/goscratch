@@ -144,6 +144,9 @@ Required for any non-local environment (staging, production) and for anyone upgr
 | 6 | `SERVER_PROXY_HEADER` | `X-Forwarded-For` (default when `SERVER_TRUSTED_PROXIES` is set). Override only if the proxy uses a different header. | Header is only honoured when the connecting peer is a trusted proxy. |
 | 7 | `METRICS_PORT` | Any free port. The `/metrics` endpoint binds to `127.0.0.1:<port>` on a separate listener — **not** the public Fiber listener. | Operators must scrape from inside the host (Prometheus on the same machine, sidecar, or SSH tunnel). Exposing `/metrics` publicly is a known reconnaissance vector. |
 | 8 | Refresh tokens | Existing v1.0 refresh tokens are invalidated by the v1.1 dual-key design. All users must re-login after the upgrade. | Communicate this to clients before deploying. |
+| 9 | `QUEUE_BACKEND` & `WORKER_IN_PROCESS` | `goroutine` + `true` for single-instance apps, or `rabbitmq` + `false` + external `cmd/worker` for durable multi-replica workloads. | `app.New` fails boot on invalid combinations or unreachable RabbitMQ (`ADR-010` / `ADR-012`). |
+| 10 | `STORAGE_MODE` & `S3_BUCKET` | `s3` + non-empty `S3_BUCKET` for multi-replica deployments (never `local` across pods). | Boot fails fast when `storage.mode="s3"` fails initialization (`ADR-012`). |
+| 11 | `TRACING_INSECURE` | `false` whenever `TRACING_ENABLED=true` in production. | `config/config.default.json` sets `true` for plaintext local collectors; set `false` for TLS in production. |
 
 After applying changes, restart the API and confirm:
 
@@ -163,6 +166,12 @@ curl -s http://localhost:8080/healthz/live
 - Rotating `JWT_SECRET` without dropping sessions: set
   `JWT_SECRET_PREVIOUS` to the old value during the overlap window (see
   `docs/RUNBOOK.md` §1), then clear it after old tokens expire.
+
+## Upgrading to v1.4
+
+- **Fail-fast Redis & S3 (`ADR-012`):** `redis.enabled: true` (default) and `storage.mode="s3"` now fail boot when unreachable or misconfigured (empty `S3_BUCKET` or unknown `storage.mode`), instead of silently falling back to `NoOpCache` or local disk.
+- **Optional PostGIS & `postgres:18` default (`ADR-013`):** Exported `pkg/geoutil` and internal `internal/shared/domain/geo` are removed from `main` (preserved on branch `archive/postgis-v1.x` and tag `v1.3-postgis`; see `docs/recipes/postgis.md` to restore). `000004_postgis.{up,down}.sql` are now continuous `SELECT 1;` no-op stubs and Compose/testutil default to multi-arch Debian `postgres:18`. Existing prod Compose deployments moving `postgres_data:/var/lib/postgresql/data` → `/var/lib/postgresql` must run `DROP EXTENSION IF EXISTS postgis_topology; DROP EXTENSION IF EXISTS postgis;` (if unused) + `pg_dumpall`, tear down and recreate the named volume (`docker compose down && docker volume rm <project>_postgres_data`), start `postgres:18`, and restore — do **not** run `docker volume prune` until the restore is verified.
+- **OTLP tracing TLS:** Set `TRACING_INSECURE=false` when `TRACING_ENABLED=true` in production.
 
 Then verify Prometheus is reachable on the **internal** port only:
 
