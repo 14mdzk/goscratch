@@ -2,6 +2,7 @@ package handler
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -10,173 +11,116 @@ import (
 
 	"github.com/gofiber/fiber/v2"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/14mdzk/goscratch/internal/module/job/dto"
+	"github.com/14mdzk/goscratch/internal/module/job/usecase"
+	"github.com/14mdzk/goscratch/pkg/apperr"
 )
 
-func TestDispatchHandler(t *testing.T) {
+type stubJobUseCase struct {
+	dispatchResp *dto.JobResponse
+	dispatchErr  error
+	typesResp    *dto.ListJobTypesResponse
+
+	lastType     string
+	lastMaxRetry int
+}
+
+func (s *stubJobUseCase) Dispatch(_ context.Context, jobType string, _ any, maxRetry int) (*dto.JobResponse, error) {
+	s.lastType = jobType
+	s.lastMaxRetry = maxRetry
+	return s.dispatchResp, s.dispatchErr
+}
+
+func (s *stubJobUseCase) ListJobTypes(_ context.Context) *dto.ListJobTypesResponse {
+	return s.typesResp
+}
+
+var _ usecase.UseCase = (*stubJobUseCase)(nil)
+
+func newTestJobApp(uc usecase.UseCase) *fiber.App {
 	app := fiber.New()
+	h := NewHandler(uc)
+	app.Post("/jobs/dispatch", h.Dispatch)
+	app.Get("/jobs/types", h.ListTypes)
+	return app
+}
 
-	// Mock dispatch endpoint (simulates handler behavior)
-	app.Post("/jobs/dispatch", func(c *fiber.Ctx) error {
-		type DispatchRequest struct {
-			Type     string          `json:"type"`
-			Payload  json.RawMessage `json:"payload"`
-			MaxRetry *int            `json:"max_retry,omitempty"`
-		}
-
-		var req DispatchRequest
-		if err := c.BodyParser(&req); err != nil {
-			return c.Status(http.StatusBadRequest).JSON(fiber.Map{
-				"success": false,
-				"error":   fiber.Map{"code": "BAD_REQUEST", "message": "Invalid request body"},
-			})
-		}
-
-		if req.Type == "" {
-			return c.Status(http.StatusBadRequest).JSON(fiber.Map{
-				"success": false,
-				"error":   fiber.Map{"code": "VALIDATION_ERROR", "message": "type is required"},
-			})
-		}
-
-		if req.Payload == nil {
-			return c.Status(http.StatusBadRequest).JSON(fiber.Map{
-				"success": false,
-				"error":   fiber.Map{"code": "VALIDATION_ERROR", "message": "payload is required"},
-			})
-		}
-
-		// Validate job type
-		validTypes := map[string]bool{
-			"email.send":        true,
-			"audit.cleanup":     true,
-			"notification.send": true,
-		}
-		if !validTypes[req.Type] {
-			return c.Status(http.StatusBadRequest).JSON(fiber.Map{
-				"success": false,
-				"error":   fiber.Map{"code": "BAD_REQUEST", "message": "invalid job type: " + req.Type},
-			})
-		}
-
-		return c.Status(http.StatusCreated).JSON(fiber.Map{
-			"success": true,
-			"data": fiber.Map{
-				"id":         "test-job-id",
-				"type":       req.Type,
-				"status":     "queued",
-				"created_at": "2026-03-22T00:00:00Z",
+func TestHandler_Dispatch(t *testing.T) {
+	t.Run("default_max_retry", func(t *testing.T) {
+		uc := &stubJobUseCase{
+			dispatchResp: &dto.JobResponse{
+				ID:        "job-1",
+				Type:      "email.send",
+				Status:    "queued",
+				CreatedAt: "2026-11-30T00:00:00Z",
 			},
-		})
-	})
+		}
+		app := newTestJobApp(uc)
 
-	t.Run("valid_dispatch", func(t *testing.T) {
-		body := []byte(`{"type":"email.send","payload":{"to":"user@example.com","subject":"Hello"}}`)
-		req := httptest.NewRequest(http.MethodPost, "/jobs/dispatch", bytes.NewReader(body))
+		req := httptest.NewRequest(http.MethodPost, "/jobs/dispatch", bytes.NewReader([]byte(`{"type":"email.send","payload":{"to":"user@example.com"}}`)))
 		req.Header.Set("Content-Type", "application/json")
-
 		resp, err := app.Test(req)
-		assert.NoError(t, err)
+		require.NoError(t, err)
 		assert.Equal(t, http.StatusCreated, resp.StatusCode)
-
-		respBody, _ := io.ReadAll(resp.Body)
-		var result map[string]interface{}
-		json.Unmarshal(respBody, &result)
-
-		assert.Equal(t, true, result["success"])
-		data := result["data"].(map[string]interface{})
-		assert.Equal(t, "email.send", data["type"])
-		assert.Equal(t, "queued", data["status"])
-		assert.NotEmpty(t, data["id"])
+		assert.Equal(t, "email.send", uc.lastType)
+		assert.Equal(t, 3, uc.lastMaxRetry)
 	})
 
-	t.Run("missing_type", func(t *testing.T) {
-		body := []byte(`{"payload":{"to":"user@example.com"}}`)
-		req := httptest.NewRequest(http.MethodPost, "/jobs/dispatch", bytes.NewReader(body))
+	t.Run("explicit_max_retry", func(t *testing.T) {
+		uc := &stubJobUseCase{
+			dispatchResp: &dto.JobResponse{ID: "job-2", Type: "audit.cleanup", Status: "queued"},
+		}
+		app := newTestJobApp(uc)
+
+		req := httptest.NewRequest(http.MethodPost, "/jobs/dispatch", bytes.NewReader([]byte(`{"type":"audit.cleanup","payload":{},"max_retry":5}`)))
 		req.Header.Set("Content-Type", "application/json")
-
 		resp, err := app.Test(req)
-		assert.NoError(t, err)
-		assert.Equal(t, http.StatusBadRequest, resp.StatusCode)
-	})
-
-	t.Run("missing_payload", func(t *testing.T) {
-		body := []byte(`{"type":"email.send"}`)
-		req := httptest.NewRequest(http.MethodPost, "/jobs/dispatch", bytes.NewReader(body))
-		req.Header.Set("Content-Type", "application/json")
-
-		resp, err := app.Test(req)
-		assert.NoError(t, err)
-		assert.Equal(t, http.StatusBadRequest, resp.StatusCode)
-	})
-
-	t.Run("invalid_job_type", func(t *testing.T) {
-		body := []byte(`{"type":"unknown.type","payload":{"key":"value"}}`)
-		req := httptest.NewRequest(http.MethodPost, "/jobs/dispatch", bytes.NewReader(body))
-		req.Header.Set("Content-Type", "application/json")
-
-		resp, err := app.Test(req)
-		assert.NoError(t, err)
-		assert.Equal(t, http.StatusBadRequest, resp.StatusCode)
-
-		respBody, _ := io.ReadAll(resp.Body)
-		var result map[string]interface{}
-		json.Unmarshal(respBody, &result)
-
-		assert.Equal(t, false, result["success"])
-	})
-
-	t.Run("invalid_json", func(t *testing.T) {
-		body := []byte(`not valid json`)
-		req := httptest.NewRequest(http.MethodPost, "/jobs/dispatch", bytes.NewReader(body))
-		req.Header.Set("Content-Type", "application/json")
-
-		resp, err := app.Test(req)
-		assert.NoError(t, err)
-		assert.Equal(t, http.StatusBadRequest, resp.StatusCode)
-	})
-
-	t.Run("with_max_retry", func(t *testing.T) {
-		body := []byte(`{"type":"notification.send","payload":{"user_id":"123"},"max_retry":5}`)
-		req := httptest.NewRequest(http.MethodPost, "/jobs/dispatch", bytes.NewReader(body))
-		req.Header.Set("Content-Type", "application/json")
-
-		resp, err := app.Test(req)
-		assert.NoError(t, err)
+		require.NoError(t, err)
 		assert.Equal(t, http.StatusCreated, resp.StatusCode)
+		assert.Equal(t, 5, uc.lastMaxRetry)
+	})
+
+	t.Run("validation_error", func(t *testing.T) {
+		app := newTestJobApp(&stubJobUseCase{})
+		req := httptest.NewRequest(http.MethodPost, "/jobs/dispatch", bytes.NewReader([]byte(`{"payload":{}}`)))
+		req.Header.Set("Content-Type", "application/json")
+		resp, err := app.Test(req)
+		require.NoError(t, err)
+		assert.Equal(t, http.StatusBadRequest, resp.StatusCode)
+	})
+
+	t.Run("usecase_error", func(t *testing.T) {
+		uc := &stubJobUseCase{dispatchErr: apperr.BadRequestf("invalid job type: unknown")}
+		app := newTestJobApp(uc)
+
+		req := httptest.NewRequest(http.MethodPost, "/jobs/dispatch", bytes.NewReader([]byte(`{"type":"unknown","payload":{}}`)))
+		req.Header.Set("Content-Type", "application/json")
+		resp, err := app.Test(req)
+		require.NoError(t, err)
+		assert.Equal(t, http.StatusBadRequest, resp.StatusCode)
 	})
 }
 
-func TestListTypesHandler(t *testing.T) {
-	app := fiber.New()
-
-	// Mock list types endpoint
-	app.Get("/jobs/types", func(c *fiber.Ctx) error {
-		return c.JSON(fiber.Map{
-			"success": true,
-			"data": fiber.Map{
-				"types": []fiber.Map{
-					{"type": "email.send", "description": "Send an email to a recipient"},
-					{"type": "audit.cleanup", "description": "Clean up old audit log entries"},
-					{"type": "notification.send", "description": "Send a notification to a user"},
-				},
+func TestHandler_ListTypes(t *testing.T) {
+	uc := &stubJobUseCase{
+		typesResp: &dto.ListJobTypesResponse{
+			Types: []dto.JobTypeInfo{
+				{Type: "email.send", Description: "Send email"},
 			},
-		})
-	})
+		},
+	}
+	app := newTestJobApp(uc)
 
-	t.Run("list_types", func(t *testing.T) {
-		req := httptest.NewRequest(http.MethodGet, "/jobs/types", nil)
-		resp, err := app.Test(req)
+	resp, err := app.Test(httptest.NewRequest(http.MethodGet, "/jobs/types", nil))
+	require.NoError(t, err)
+	defer resp.Body.Close()
+	assert.Equal(t, http.StatusOK, resp.StatusCode)
 
-		assert.NoError(t, err)
-		assert.Equal(t, http.StatusOK, resp.StatusCode)
-
-		body, _ := io.ReadAll(resp.Body)
-		var result map[string]interface{}
-		json.Unmarshal(body, &result)
-
-		assert.Equal(t, true, result["success"])
-		data := result["data"].(map[string]interface{})
-		types := data["types"].([]interface{})
-		assert.Len(t, types, 3)
-	})
+	body, err := io.ReadAll(resp.Body)
+	require.NoError(t, err)
+	var parsed map[string]any
+	require.NoError(t, json.Unmarshal(body, &parsed))
+	assert.Equal(t, true, parsed["success"])
 }
