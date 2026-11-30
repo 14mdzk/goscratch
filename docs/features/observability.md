@@ -87,6 +87,7 @@ The primary application logger (`pkg/logger`) provides structured logging used t
 | `observability.metrics.port` | `METRICS_PORT` | `9090` | Localhost-only (`127.0.0.1:<port>`) listener port for `/metrics` |
 | `observability.tracing.enabled` | `TRACING_ENABLED` | `false` | Enable OpenTelemetry tracing |
 | `observability.tracing.endpoint` | `TRACING_ENDPOINT` | `http://localhost:4317` | OTLP HTTP endpoint (e.g., `localhost:4318`) |
+| `observability.tracing.insecure` | `TRACING_INSECURE` | `true` in `config.default.json` | Disable TLS for plaintext local collectors (set `false` in production) |
 
 ## Architecture
 

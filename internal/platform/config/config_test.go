@@ -341,3 +341,17 @@ func TestJWTDurations(t *testing.T) {
 	assert.Equal(t, "15m0s", j.AccessTokenDuration().String())
 	assert.Equal(t, "168h0m0s", j.RefreshTokenDuration().String())
 }
+
+func TestLoad_TracingInsecureEnvOverride(t *testing.T) {
+	path := writeTempConfig(t, validConfigJSON)
+
+	t.Setenv("TRACING_INSECURE", "true")
+	cfg, err := Load(path)
+	require.NoError(t, err)
+	assert.True(t, cfg.Observability.Tracing.Insecure)
+
+	t.Setenv("TRACING_INSECURE", "false")
+	cfg, err = Load(path)
+	require.NoError(t, err)
+	assert.False(t, cfg.Observability.Tracing.Insecure)
+}

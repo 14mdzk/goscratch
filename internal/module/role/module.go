@@ -12,12 +12,12 @@ import (
 // Module represents the role management module
 type Module struct {
 	handler        *handler.Handler
-	authorizer     port.Authorizer
+	authorizer     port.PolicyEnforcer
 	authMiddleware fiber.Handler
 }
 
 // NewModule creates a new role module
-func NewModule(authorizer port.Authorizer, authMiddleware fiber.Handler) *Module {
+func NewModule(authorizer port.PolicyEnforcer, authMiddleware fiber.Handler) *Module {
 	uc := usecase.NewUseCase(authorizer)
 	h := handler.NewHandler(uc)
 
