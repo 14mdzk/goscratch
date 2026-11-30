@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-11-30 — Architecture hardening, optional PostGIS, full CRUD scaffold, deploy & CI parity
+
+Post-v1.3 hardening and starter-kit polish release: modularized app wiring, single injected JWT auth middleware, fail-fast Redis/S3 startup (`ADR-012`), segregated narrow ports (`Transactor`, `RateLimiter`, `Enforcer`, `PolicyEnforcer`), bounded shutdown phases, configurable OTLP TLS (`TRACING_INSECURE`), archived v1.x audit trail (`archive/audit-v1.x`) and optional PostGIS (`ADR-013`, `archive/postgis-v1.x` / `v1.3-postgis`, multi-arch `postgres:18`), full 10-file CRUD module scaffold, aligned quickstart/deploy/Nginx/Prometheus configs on `:8080`, 100% handler coverage on `auth`/`user`/`job`, and PostgreSQL + scaffold smoke CI gates.
+
 ### Changed
 
 - Role port segregation & configurable OTLP TLS: extracted `port.PolicyEnforcer` (`Enforcer` + `PolicyManager` without adapter lifecycle) in `internal/port/authorizer.go` and narrowed `internal/module/role` and `internal/module/role/usecase` to depend on `port.PolicyEnforcer`; added `observability.tracing.insecure` (`TRACING_INSECURE`) to `TracingConfig`, `observability.TracerConfig`, `initTracer`, `config/config.default.json` (`true` for local dev), `deploy/docker/.env.example` (`# TRACING_INSECURE=false`), and `docs/features/observability.md`; aligned `InitTracer` resource schema URL with `resource.Default().SchemaURL()` (fixing an OTel SDK `SchemaURL` merge failure when tracing is enabled), covered by unit tests in `internal/platform/observability/tracer_test.go`. **Operator note:** Production deployments enabling OTLP tracing should set `TRACING_INSECURE=false` so spans export over TLS rather than inheriting the `config/config.default.json` local-dev `true` setting.
