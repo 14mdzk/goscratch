@@ -36,7 +36,7 @@ func TestMigrations_UpDownRoundTrip(t *testing.T) {
 	ctx := context.Background()
 
 	pgContainer, err := postgres.Run(ctx,
-		"postgres:18-alpine",
+		"postgres:18",
 		postgres.WithDatabase("testdb"),
 		postgres.WithUsername("testuser"),
 		postgres.WithPassword("testpass"),
@@ -65,7 +65,7 @@ func TestMigrations_UpDownRoundTrip(t *testing.T) {
 	version, dirty, err := m.Version()
 	require.NoError(t, err)
 	assert.False(t, dirty, "migration left a dirty version")
-	assert.Equal(t, uint(5), version, "expected migration version 5 applied")
+	assert.Equal(t, uint(5), version, "expected all 5 migrations applied")
 
 	// Sanity: the migrated objects exist.
 	pool, err := pgxpool.New(ctx, connStr)

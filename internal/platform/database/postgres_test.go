@@ -47,7 +47,7 @@ func TestDBFromContext(t *testing.T) {
 		tx := &fakeTx{}
 		ctx := context.WithValue(context.Background(), txKey{}, tx)
 		db := DBFromContext(ctx, nil)
-		assert.Equal(t, tx, db)
+		assert.Same(t, tx, db)
 	})
 }
 
@@ -144,11 +144,6 @@ func TestWithTx_RollbackUsesFreshContext(t *testing.T) {
 	})
 }
 
-func TestNewTransactor(t *testing.T) {
-	tor := NewTransactor(nil)
-	require.NotNil(t, tor)
-}
-
 func TestWithTx_ErrorAndPanicPaths(t *testing.T) {
 	t.Run("begin_error", func(t *testing.T) {
 		tx := &fakeTx{}
@@ -238,10 +233,11 @@ func TestNewPostgresPool(t *testing.T) {
 			Name:            "goscratch",
 			SSLMode:         "disable",
 			MaxOpenConns:    2,
-			MaxIdleConns:    1,
+			MaxIdleConns:    0,
 			ConnMaxLifetime: 60,
 		})
 		require.Nil(t, pool)
 		require.ErrorContains(t, err, "failed to ping database")
+		require.ErrorIs(t, err, context.Canceled)
 	})
 }

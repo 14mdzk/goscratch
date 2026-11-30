@@ -39,7 +39,7 @@ access-token TTL with wide margin.
 
 ## Baseline (recorded 2026-10-17)
 
-MacBook colima Docker, `postgis` + `redis` from compose, API with
+MacBook colima Docker, `postgis` (now `postgres:18`) + `redis` from compose, API with
 `REDIS_ENABLED=true`, default limiters (100 req/min global, 20 req/5 min
 auth), goroutine in-process queue, `AUDIT_ENABLED=false`. Two consecutive
 runs, identical shape:

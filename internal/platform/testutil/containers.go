@@ -23,7 +23,7 @@ var migrationsFS embed.FS
 // StartPostgres starts a PostgreSQL container, runs migrations, and returns the DSN.
 func StartPostgres(ctx context.Context) (connString string, cleanup func(), err error) {
 	pgContainer, err := postgres.Run(ctx,
-		"postgres:18-alpine",
+		"postgres:18",
 		postgres.WithDatabase("testdb"),
 		postgres.WithUsername("testuser"),
 		postgres.WithPassword("testpass"),
