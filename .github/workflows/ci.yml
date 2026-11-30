@@ -113,6 +113,13 @@ jobs:
       - name: Build Worker
         run: go build ./cmd/worker
 
+      - name: Smoke-test generated scaffold module
+        run: |
+          go run ./cmd/scaffold module smoke_widget
+          trap 'rm -rf internal/module/smoke_widget' EXIT
+          go vet ./internal/module/smoke_widget/...
+          go test -race ./internal/module/smoke_widget/...
+
   vuln:
     name: Vulnerability Scan
     runs-on: ubuntu-latest
@@ -143,3 +150,17 @@ jobs:
 
       - name: Run RabbitMQ live-broker integration tests
         run: go test -race -tags=integration ./internal/adapter/queue/... ./internal/worker/...
+
+  integration-postgres:
+    name: Integration (Postgres)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Run PostgreSQL integration tests
+        run: go test -race -tags=integration -count=1 ./migrations/... ./internal/module/user/repository/... ./internal/module/health/... ./internal/module/auth/... ./internal/module/user/...

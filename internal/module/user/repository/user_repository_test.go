@@ -1,9 +1,12 @@
 //go:build integration
 
-package repository
+package repository_test
 
 import (
 	"context"
+	"flag"
+	"fmt"
+	"os"
 	"testing"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -11,43 +14,56 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/14mdzk/goscratch/internal/module/user/domain"
+	"github.com/14mdzk/goscratch/internal/module/user/repository"
+	"github.com/14mdzk/goscratch/internal/platform/testutil"
 )
 
-// TestRepository runs integration tests against the database
-// These tests require a running PostgreSQL database
-// Run with: go test -tags=integration ./...
+var testPool *pgxpool.Pool
+
+func TestMain(m *testing.M) {
+	flag.Parse()
+	if testing.Short() {
+		os.Exit(m.Run())
+	}
+
+	ctx := context.Background()
+	connStr, cleanup, err := testutil.StartPostgres(ctx)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "user/repository integration TestMain: start postgres: %v\n", err)
+		os.Exit(1)
+	}
+
+	pool, err := pgxpool.New(ctx, connStr)
+	if err != nil {
+		cleanup()
+		fmt.Fprintf(os.Stderr, "user/repository integration TestMain: connect pgxpool: %v\n", err)
+		os.Exit(1)
+	}
+	testPool = pool
+
+	code := m.Run()
+	pool.Close()
+	cleanup()
+	os.Exit(code)
+}
 
 type testDB struct {
 	pool *pgxpool.Pool
 }
 
 func setupTestDB(t *testing.T) *testDB {
-	// Skip if not running integration tests
 	t.Helper()
+	require.NotNil(t, testPool, "test database pool not initialized")
 
-	// Use environment variable for test database URL
-	dsn := "postgres://postgres:postgres@localhost:5432/goscratch_test?sslmode=disable"
+	_, err := testPool.Exec(context.Background(), "DELETE FROM users WHERE email LIKE 'test_%'")
+	require.NoError(t, err)
 
-	ctx := context.Background()
-	pool, err := pgxpool.New(ctx, dsn)
-	if err != nil {
-		t.Skipf("Skipping integration test: could not connect to test database: %v", err)
-	}
-
-	// Clean up users table before each test
-	_, err = pool.Exec(ctx, "DELETE FROM users WHERE email LIKE 'test_%'")
-	if err != nil {
-		t.Logf("Warning: could not clean up test users: %v", err)
-	}
-
-	return &testDB{pool: pool}
+	return &testDB{pool: testPool}
 }
 
 func (db *testDB) cleanup(t *testing.T) {
 	t.Helper()
-	ctx := context.Background()
-	_, _ = db.pool.Exec(ctx, "DELETE FROM users WHERE email LIKE 'test_%'")
-	db.pool.Close()
+	_, _ = db.pool.Exec(context.Background(), "DELETE FROM users WHERE email LIKE 'test_%'")
 }
 
 func TestRepository_Create(t *testing.T) {
@@ -58,7 +74,7 @@ func TestRepository_Create(t *testing.T) {
 	db := setupTestDB(t)
 	defer db.cleanup(t)
 
-	repo := NewRepository(db.pool)
+	repo := repository.NewRepository(db.pool)
 	ctx := context.Background()
 
 	t.Run("success", func(t *testing.T) {
@@ -90,7 +106,7 @@ func TestRepository_GetByID(t *testing.T) {
 	db := setupTestDB(t)
 	defer db.cleanup(t)
 
-	repo := NewRepository(db.pool)
+	repo := repository.NewRepository(db.pool)
 	ctx := context.Background()
 
 	t.Run("found", func(t *testing.T) {
@@ -123,7 +139,7 @@ func TestRepository_GetByEmail(t *testing.T) {
 	db := setupTestDB(t)
 	defer db.cleanup(t)
 
-	repo := NewRepository(db.pool)
+	repo := repository.NewRepository(db.pool)
 	ctx := context.Background()
 
 	t.Run("found", func(t *testing.T) {
@@ -150,7 +166,7 @@ func TestRepository_List(t *testing.T) {
 	db := setupTestDB(t)
 	defer db.cleanup(t)
 
-	repo := NewRepository(db.pool)
+	repo := repository.NewRepository(db.pool)
 	ctx := context.Background()
 
 	// Create test users
@@ -181,7 +197,7 @@ func TestRepository_Update(t *testing.T) {
 	db := setupTestDB(t)
 	defer db.cleanup(t)
 
-	repo := NewRepository(db.pool)
+	repo := repository.NewRepository(db.pool)
 	ctx := context.Background()
 
 	t.Run("success", func(t *testing.T) {
@@ -212,7 +228,7 @@ func TestRepository_Delete(t *testing.T) {
 	db := setupTestDB(t)
 	defer db.cleanup(t)
 
-	repo := NewRepository(db.pool)
+	repo := repository.NewRepository(db.pool)
 	ctx := context.Background()
 
 	t.Run("success", func(t *testing.T) {
@@ -222,9 +238,19 @@ func TestRepository_Delete(t *testing.T) {
 		err = repo.Delete(ctx, created.ID.String())
 		require.NoError(t, err)
 
-		// Should not find deleted user
-		_, err = repo.GetByID(ctx, created.ID.String())
+		// Soft delete sets is_active = false: GetByID still returns the record
+		// as inactive, while GetByEmail and ExistsByEmail exclude it.
+		user, err := repo.GetByID(ctx, created.ID.String())
+		require.NoError(t, err)
+		assert.False(t, user.IsActive)
+
+		_, err = repo.GetByEmail(ctx, "test_delete@example.com")
 		assert.Error(t, err)
+		assert.Contains(t, err.Error(), "not found")
+
+		exists, err := repo.ExistsByEmail(ctx, "test_delete@example.com")
+		require.NoError(t, err)
+		assert.False(t, exists)
 	})
 }
 
@@ -236,7 +262,7 @@ func TestRepository_ExistsByEmail(t *testing.T) {
 	db := setupTestDB(t)
 	defer db.cleanup(t)
 
-	repo := NewRepository(db.pool)
+	repo := repository.NewRepository(db.pool)
 	ctx := context.Background()
 
 	t.Run("exists", func(t *testing.T) {
@@ -255,8 +281,6 @@ func TestRepository_ExistsByEmail(t *testing.T) {
 	})
 }
 
-// --- New Tests ---
-
 func TestRepository_UpdatePassword(t *testing.T) {
 	if testing.Short() {
 		t.Skip("Skipping integration test in short mode")
@@ -265,7 +289,7 @@ func TestRepository_UpdatePassword(t *testing.T) {
 	db := setupTestDB(t)
 	defer db.cleanup(t)
 
-	repo := NewRepository(db.pool)
+	repo := repository.NewRepository(db.pool)
 	ctx := context.Background()
 
 	t.Run("success", func(t *testing.T) {
@@ -295,7 +319,7 @@ func TestRepository_Activate(t *testing.T) {
 	db := setupTestDB(t)
 	defer db.cleanup(t)
 
-	repo := NewRepository(db.pool)
+	repo := repository.NewRepository(db.pool)
 	ctx := context.Background()
 
 	t.Run("success", func(t *testing.T) {
@@ -336,7 +360,7 @@ func TestRepository_Deactivate(t *testing.T) {
 	db := setupTestDB(t)
 	defer db.cleanup(t)
 
-	repo := NewRepository(db.pool)
+	repo := repository.NewRepository(db.pool)
 	ctx := context.Background()
 
 	t.Run("success", func(t *testing.T) {
@@ -371,7 +395,7 @@ func TestRepository_Count(t *testing.T) {
 	db := setupTestDB(t)
 	defer db.cleanup(t)
 
-	repo := NewRepository(db.pool)
+	repo := repository.NewRepository(db.pool)
 	ctx := context.Background()
 
 	t.Run("count_all", func(t *testing.T) {

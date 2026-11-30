@@ -170,9 +170,12 @@ type testJWTClaims struct {
 // GenerateAccessToken generates a JWT access token for testing purposes.
 // The returned token will be parsed correctly by the Auth middleware.
 func GenerateAccessToken(userID, email, name string) (string, error) {
+	jwtCfg := TestJWTConfig()
 	now := time.Now()
 	claims := testJWTClaims{
 		RegisteredClaims: jwt.RegisteredClaims{
+			Issuer:    jwtCfg.Issuer,
+			Audience:  jwt.ClaimStrings{jwtCfg.Audience},
 			Subject:   userID,
 			IssuedAt:  jwt.NewNumericDate(now),
 			ExpiresAt: jwt.NewNumericDate(now.Add(15 * time.Minute)),
