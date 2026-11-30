@@ -4,7 +4,7 @@ Get Goscratch running locally in 5 minutes.
 
 ## Prerequisites
 
-- Go 1.25+
+- Go 1.27+
 - Docker and Docker Compose
 - make
 
@@ -57,33 +57,36 @@ Creates three test users with roles:
 
 Also seeds 17 default permissions for RBAC.
 
-### 6. Start the API server
+### 6. Configure `.env` and start the API server
 
 ```bash
+cp .env.example .env
+# Edit .env and set a random 32+ byte JWT_SECRET (openssl rand -base64 48).
+# Note: .env.example sets REDIS_ENABLED=false for Postgres-only local dev.
 make dev
 ```
 
-The server starts at http://localhost:3000 with hot-reload enabled.
+The server starts at http://localhost:8080 with hot-reload enabled.
 
 ### 7. Verify it works
 
 ```bash
-curl http://localhost:3000/healthz/live
+curl http://localhost:8080/healthz/live
 ```
 
 Expected response:
 ```json
-{"status":"ok"}
+{"status":"alive","timestamp":"..."}
 ```
 
 ### 8. Browse the API docs
 
-Open http://localhost:3000/docs in your browser. This loads the Scalar API reference with all 34 endpoints documented.
+Open http://localhost:8080/docs in your browser. This loads the Scalar API reference with all 34 endpoints documented.
 
 ### 9. Try logging in
 
 ```bash
-curl -s -X POST http://localhost:3000/auth/login \
+curl -s -X POST http://localhost:8080/auth/login \
   -H "Content-Type: application/json" \
   -d '{"email":"admin@example.com","password":"password123"}' | jq .
 ```
@@ -93,7 +96,7 @@ Copy the `access_token` from the response.
 ### 10. Make an authenticated request
 
 ```bash
-curl -s http://localhost:3000/users/me \
+curl -s http://localhost:8080/users/me \
   -H "Authorization: Bearer <your-access-token>" | jq .
 ```
 
@@ -139,14 +142,14 @@ Required for any non-local environment (staging, production) and for anyone upgr
 | 4 | `REDIS_ENABLED` | `true` for any environment that issues real refresh tokens. | Auth (`/auth/login`, `/auth/refresh`) is **fail-closed** on the cache: with Redis disabled or unreachable, login returns 500. A `SECURITY WARNING` is logged at boot when Redis is disabled. |
 | 5 | `SERVER_TRUSTED_PROXIES` | CSV of CIDRs for any reverse proxy in front of the API (Nginx, ALB, Cloudflare). Leave empty if the API is exposed directly. | Without this set, Fiber will not honour `X-Forwarded-For`, so per-IP rate limits and audit IPs reflect the proxy address, not the real client. With this set incorrectly, a hostile client can spoof their IP via the header. |
 | 6 | `SERVER_PROXY_HEADER` | `X-Forwarded-For` (default when `SERVER_TRUSTED_PROXIES` is set). Override only if the proxy uses a different header. | Header is only honoured when the connecting peer is a trusted proxy. |
-| 7 | `OBSERVABILITY_METRICS_PORT` | Any free port. The `/metrics` endpoint binds to `127.0.0.1:<port>` on a separate listener — **not** the public Fiber listener. | Operators must scrape from inside the host (Prometheus on the same machine, sidecar, or SSH tunnel). Exposing `/metrics` publicly is a known reconnaissance vector. |
+| 7 | `METRICS_PORT` | Any free port. The `/metrics` endpoint binds to `127.0.0.1:<port>` on a separate listener — **not** the public Fiber listener. | Operators must scrape from inside the host (Prometheus on the same machine, sidecar, or SSH tunnel). Exposing `/metrics` publicly is a known reconnaissance vector. |
 | 8 | Refresh tokens | Existing v1.0 refresh tokens are invalidated by the v1.1 dual-key design. All users must re-login after the upgrade. | Communicate this to clients before deploying. |
 
 After applying changes, restart the API and confirm:
 
 ```bash
-curl -s http://localhost:3000/healthz/live
-# {"status":"ok"}
+curl -s http://localhost:8080/healthz/live
+# {"status":"alive","timestamp":"..."}
 ```
 
 ## Upgrading to v1.3

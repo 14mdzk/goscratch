@@ -207,7 +207,7 @@ seed-fresh: db-reset seed
 install-tools:
 	@echo "Installing development tools..."
 	@go install github.com/air-verse/air@latest
-	@go install github.com/golangci/golangci-lint/cmd/golangci-lint@latest
+	@go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0
 	@go install github.com/sqlc-dev/sqlc/cmd/sqlc@latest
 	@go install -tags 'postgres' github.com/golang-migrate/migrate/v4/cmd/migrate@latest
 	@echo "Tools installed successfully"
