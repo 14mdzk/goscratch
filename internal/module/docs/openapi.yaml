@@ -1069,6 +1069,7 @@ paths:
       summary: Subscribe to SSE stream
       description: |
         Opens a Server-Sent Events stream for the authenticated user.
+        Sets `X-Accel-Buffering: no` and emits `: ping` comment heartbeats at the configured interval (`SSE_HEARTBEAT_INTERVAL_SEC`, default 30s) so proxies keep idle streams open.
         Optionally subscribe to specific topics via the `topics` query parameter.
         Requires authentication.
       security:
@@ -1096,7 +1097,7 @@ paths:
       operationId: sseBroadcast
       tags: [SSE]
       summary: Broadcast event
-      description: Broadcasts an event to all connected SSE clients, or to a specific topic. Requires `sse:broadcast` permission.
+      description: Broadcasts an event to all connected SSE clients, to a specific topic, or privately to a specific user (`user_id`, mutually exclusive with `topic`). Requires `sse:broadcast` permission.
       security:
         - bearerAuth: []
       requestBody:
@@ -1863,7 +1864,10 @@ components:
           description: Event payload data
         topic:
           type: string
-          description: Optional topic to broadcast to (omit for global broadcast)
+          description: Optional topic to broadcast to (mutually exclusive with user_id; omit both for global broadcast)
+        user_id:
+          type: string
+          description: Optional target user ID for private per-user delivery across active connections (mutually exclusive with topic)
 
     # ── Jobs ──────────────────────────────────────────────────────────────
     DispatchJobRequest:

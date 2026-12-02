@@ -113,13 +113,15 @@ func (f *fakeAuthorizerOrder) Close() error {
 
 type fakeSSE struct{ rec *callRecorder }
 
-func (f *fakeSSE) Subscribe(string, ...string) <-chan port.Event { panic("unused") }
-func (f *fakeSSE) Unsubscribe(string)                            {}
-func (f *fakeSSE) Broadcast(port.Event)                          {}
-func (f *fakeSSE) BroadcastToTopic(string, port.Event)           {}
-func (f *fakeSSE) SendTo(string, port.Event)                     {}
-func (f *fakeSSE) ClientCount() int                              { return 0 }
-func (f *fakeSSE) Close() error                                  { f.rec.record("sse"); return nil }
+func (f *fakeSSE) Subscribe(string, ...string) <-chan port.Event             { panic("unused") }
+func (f *fakeSSE) SubscribeUser(string, string, ...string) <-chan port.Event { panic("unused") }
+func (f *fakeSSE) Unsubscribe(string)                                        {}
+func (f *fakeSSE) Broadcast(port.Event)                                      {}
+func (f *fakeSSE) BroadcastToTopic(string, port.Event)                       {}
+func (f *fakeSSE) SendTo(string, port.Event)                                 {}
+func (f *fakeSSE) SendToUser(string, port.Event)                             {}
+func (f *fakeSSE) ClientCount() int                                          { return 0 }
+func (f *fakeSSE) Close() error                                              { f.rec.record("sse"); return nil }
 
 // TestApp_Shutdown_PhaseOrder asserts the canonical ordering: SSE before
 // authorizer, both before tracer.

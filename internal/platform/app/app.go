@@ -41,6 +41,10 @@ type App struct {
 	// watcher. Non-nil only when the watcher is wired (Redis + authorization
 	// both enabled and subscribe succeeded); closed at shutdown.
 	watcherRedisClient *redis.Client
+	// sseRedisClient is the dedicated Redis connection of the Redis SSE
+	// broker. Non-nil only when sse.enabled=true and sse.backend="redis";
+	// closed at shutdown after a.SSE.Close() drains local streams.
+	sseRedisClient *redis.Client
 }
 
 // New creates a new App instance with all dependencies
@@ -94,6 +98,7 @@ func New(ctx context.Context, cfg *config.Config) (*App, error) {
 		rateLimitCloser:    httpLayer.rateLimitCloser,
 		inProcessWorker:    inProcessWorker,
 		watcherRedisClient: infra.watcherRedisClient,
+		sseRedisClient:     infra.sseRedisClient,
 	}, nil
 }
 
@@ -116,11 +121,13 @@ const defaultShutdownBudget = 30 * time.Second
 
 // Shutdown gracefully shuts down the application in deterministic phases.
 //
-// Phase order is chosen so that downstream emitters drain before their sinks
-// close: HTTP requests finish (server), policy bus quiets (authorizer), SSE
-// streams disconnect cleanly, then DB closes, then the tracer is stopped LAST
-// so spans emitted by prior phases still flush. Each phase gets a fraction of
-// the total deadline budget so a slow first phase cannot starve later ones.
+// Phase order is chosen so that long-lived streams exit before HTTP drains and
+// downstream emitters finish before their sinks close: SSE broker closes
+// subscriber channels first so open SSE streams return cleanly instead of
+// stalling http_server.Shutdown, HTTP requests finish (server), policy bus
+// quiets (authorizer), DB closes, and the tracer stops LAST so spans emitted by
+// prior phases still flush. Each phase gets a fraction of the total deadline
+// budget so a slow phase cannot starve later ones.
 func (a *App) Shutdown(ctx context.Context) error {
 	a.Logger.Info("Shutting down application...")
 
@@ -169,8 +176,18 @@ func (a *App) Shutdown(ctx context.Context) error {
 		}
 	}
 
-	// 1. HTTP server — drain in-flight requests. Gets the largest slice
-	//    because clients may be mid-stream.
+	// 1. SSE broker — close subscriber channels first so long-lived SSE
+	//    streams exit cleanly rather than blocking HTTP server drain until
+	//    the http_server timeout expires.
+	runPhase("sse", 0.05, func(_ context.Context) error {
+		if a.SSE == nil {
+			return nil
+		}
+		return a.SSE.Close()
+	})
+
+	// 2. HTTP server — drain remaining in-flight requests after stopping
+	//    long-lived SSE streams. Gets the largest slice for active handlers.
 	runPhase("http_server", 0.30, func(ctx context.Context) error {
 		if a.Server == nil {
 			return nil
@@ -178,7 +195,7 @@ func (a *App) Shutdown(ctx context.Context) error {
 		return a.Server.Shutdown(ctx)
 	})
 
-	// 2. In-process worker — drain queued jobs after the listener stops
+	// 3. In-process worker — drain queued jobs after the listener stops
 	//    taking new requests (no-op unless the goroutine backend runs
 	//    in-process).
 	runPhase("worker", 0.15, func(ctx context.Context) error {
@@ -188,21 +205,12 @@ func (a *App) Shutdown(ctx context.Context) error {
 		return a.inProcessWorker.Shutdown(ctx)
 	})
 
-	// 3. Metrics listener — internal, fast.
+	// 4. Metrics listener — internal, fast.
 	runPhase("metrics", 0.05, func(ctx context.Context) error {
 		if a.metricsServer == nil {
 			return nil
 		}
 		return a.metricsServer.Shutdown(ctx)
-	})
-
-	// 4. SSE broker — close subscriber channels so range loops exit before
-	//    we yank their downstream adapters.
-	runPhase("sse", 0.05, func(_ context.Context) error {
-		if a.SSE == nil {
-			return nil
-		}
-		return a.SSE.Close()
 	})
 
 	// 5. Authorizer — Casbin DB handle + watcher goroutine + backstop ticker.
@@ -229,6 +237,9 @@ func (a *App) Shutdown(ctx context.Context) error {
 		}
 		if a.watcherRedisClient != nil {
 			_ = a.watcherRedisClient.Close()
+		}
+		if a.sseRedisClient != nil {
+			_ = a.sseRedisClient.Close()
 		}
 		if a.Queue != nil {
 			_ = a.Queue.Close()

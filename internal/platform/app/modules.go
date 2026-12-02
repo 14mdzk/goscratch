@@ -54,7 +54,7 @@ func initModules(cfg *config.Config, log *logger.Logger, infra *infraDeps, serve
 	userModule := user.NewModule(sharedUserRepo, transactor, infra.auditor, infra.authorizer, infra.cache, authMiddleware, authModule.Revoker())
 	roleModule := role.NewModule(infra.authorizer, authMiddleware)
 	storageModule := storagemodule.NewModule(infra.storage, infra.auditor, authMiddleware)
-	sseModule := ssemodule.NewModule(infra.sse, infra.authorizer, authMiddleware)
+	sseModule := ssemodule.NewModule(infra.sse, infra.authorizer, authMiddleware).WithHeartbeat(cfg.SSE.HeartbeatInterval())
 	jobModule := job.NewModule(publisher, infra.auditor, infra.authorizer, authMiddleware)
 	auditModule := auditmodule.NewModule(infra.auditor, infra.authorizer, authMiddleware)
 

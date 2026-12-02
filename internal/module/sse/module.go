@@ -1,6 +1,8 @@
 package sse
 
 import (
+	"time"
+
 	"github.com/gofiber/fiber/v2"
 
 	"github.com/14mdzk/goscratch/internal/module/sse/handler"
@@ -24,6 +26,12 @@ func NewModule(broker port.SSEBroker, enforcer port.Enforcer, authMiddleware fib
 		enforcer:       enforcer,
 		authMiddleware: authMiddleware,
 	}
+}
+
+// WithHeartbeat configures the SSE keep-alive ping interval on the module's handler.
+func (m *Module) WithHeartbeat(d time.Duration) *Module {
+	m.handler.WithHeartbeat(d)
+	return m
 }
 
 // RegisterRoutes registers SSE module routes

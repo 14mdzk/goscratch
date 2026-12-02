@@ -18,6 +18,12 @@ func (b *NoOpBroker) Subscribe(clientID string, topics ...string) <-chan port.Ev
 	return ch
 }
 
+func (b *NoOpBroker) SubscribeUser(clientID, userID string, topics ...string) <-chan port.Event {
+	ch := make(chan port.Event)
+	close(ch)
+	return ch
+}
+
 func (b *NoOpBroker) Unsubscribe(clientID string) {}
 
 func (b *NoOpBroker) Broadcast(event port.Event) {}
@@ -25,6 +31,8 @@ func (b *NoOpBroker) Broadcast(event port.Event) {}
 func (b *NoOpBroker) BroadcastToTopic(topic string, event port.Event) {}
 
 func (b *NoOpBroker) SendTo(clientID string, event port.Event) {}
+
+func (b *NoOpBroker) SendToUser(userID string, event port.Event) {}
 
 func (b *NoOpBroker) ClientCount() int {
 	return 0

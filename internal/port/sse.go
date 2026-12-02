@@ -6,6 +6,10 @@ type SSEBroker interface {
 	// Returns a channel that will receive events
 	Subscribe(clientID string, topics ...string) <-chan Event
 
+	// SubscribeUser binds a per-connection clientID to an authenticated userID
+	// for private SendToUser delivery alongside optional topic subscriptions.
+	SubscribeUser(clientID, userID string, topics ...string) <-chan Event
+
 	// Unsubscribe removes a client's subscription
 	Unsubscribe(clientID string)
 
@@ -17,6 +21,10 @@ type SSEBroker interface {
 
 	// SendTo sends an event to a specific client
 	SendTo(clientID string, event Event)
+
+	// SendToUser sends a private event to all active connections belonging to
+	// userID without leaking to topic-less wildcard clients or other users.
+	SendToUser(userID string, event Event)
 
 	// ClientCount returns the number of connected clients
 	ClientCount() int

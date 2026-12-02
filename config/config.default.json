@@ -64,7 +64,10 @@
     }
   },
   "sse": {
-    "enabled": false
+    "enabled": false,
+    "backend": "memory",
+    "redis_channel": "sse:events:v1",
+    "heartbeat_interval_sec": 30
   },
   "audit": {
     "enabled": false
