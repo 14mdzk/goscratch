@@ -60,6 +60,35 @@ func TestWebhookSender_Send_Success(t *testing.T) {
 	assert.Equal(t, "user-1", received["user_id"])
 	assert.Equal(t, "Test Notification", received["title"])
 	assert.NotEmpty(t, received["sent_at"])
+	_, hasData := received["data"]
+	assert.False(t, hasData, "empty data should be omitted from JSON payload")
+}
+
+func TestWebhookSender_Send_WithData(t *testing.T) {
+	var received map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		require.NoError(t, json.NewDecoder(r.Body).Decode(&received))
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer srv.Close()
+
+	sender := NewWebhookSender(WebhookConfig{URL: srv.URL})
+	err := sender.Send(context.Background(), port.NotificationMessage{
+		UserID:  "user-1",
+		Title:   "Order Shipped",
+		Body:    "Tap to view",
+		Channel: "push",
+		Data: map[string]string{
+			"deep_link": "/orders/123",
+			"type":      "order.shipped",
+		},
+	})
+	require.NoError(t, err)
+
+	data, ok := received["data"].(map[string]any)
+	require.True(t, ok, "data map should be serialized in webhook JSON")
+	assert.Equal(t, "/orders/123", data["deep_link"])
+	assert.Equal(t, "order.shipped", data["type"])
 }
 
 func TestWebhookSender_Send_NoURL(t *testing.T) {

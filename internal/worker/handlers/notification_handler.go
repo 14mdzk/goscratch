@@ -11,10 +11,11 @@ import (
 
 // NotificationPayload represents the data for sending a notification.
 type NotificationPayload struct {
-	UserID  string `json:"user_id"`
-	Title   string `json:"title"`
-	Body    string `json:"body"`
-	Channel string `json:"channel,omitempty"`
+	UserID  string            `json:"user_id"`
+	Title   string            `json:"title"`
+	Body    string            `json:"body"`
+	Channel string            `json:"channel,omitempty"`
+	Data    map[string]string `json:"data,omitempty"`
 }
 
 // NotificationHandler handles notification.send jobs.
@@ -62,6 +63,7 @@ func (h *NotificationHandler) Handle(ctx context.Context, job *worker.Job) error
 		Title:   payload.Title,
 		Body:    payload.Body,
 		Channel: payload.Channel,
+		Data:    payload.Data,
 	}
 
 	if err := h.notificationSender.Send(ctx, msg); err != nil {
