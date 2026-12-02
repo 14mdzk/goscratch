@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- Structured notification metadata: added optional `Data map[string]string` (`data,omitempty`) to `port.NotificationMessage` (`internal/port/notification.go`) and `handlers.NotificationPayload` (`internal/worker/handlers/notification_handler.go`) for deep links, entity IDs, and push metadata (`docs/features/notifications.md`).
+
 ## [1.4.0] - 2026-11-30 — Architecture hardening, optional PostGIS, full CRUD scaffold, deploy & CI parity
 
 Post-v1.3 hardening and starter-kit polish release: modularized app wiring, single injected JWT auth middleware, fail-fast Redis/S3 startup (`ADR-012`), segregated narrow ports (`Transactor`, `RateLimiter`, `Enforcer`, `PolicyEnforcer`), bounded shutdown phases, configurable OTLP TLS (`TRACING_INSECURE`), archived v1.x audit trail (`archive/audit-v1.x`) and optional PostGIS (`ADR-013`, `archive/postgis-v1.x` / `v1.3-postgis`, multi-arch `postgres:18`), full 10-file CRUD module scaffold, aligned quickstart/deploy/Nginx/Prometheus configs on `:8080`, 100% handler coverage on `auth`/`user`/`job`, and PostgreSQL + scaffold smoke CI gates.

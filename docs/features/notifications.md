@@ -26,13 +26,17 @@ Notifications are dispatched through the existing job API:
     "user_id": "usr_abc123",
     "title": "New message received",
     "body": "You have a new message from Alice",
-    "channel": "in_app"
+    "channel": "in_app",
+    "data": {
+      "deep_link": "/messages/msg-42",
+      "type": "message.created"
+    }
   },
   "max_retry": 3
 }
 ```
 
-`channel` is optional — the adapter may use it to route to different delivery targets.
+`channel` and `data` (`map[string]string` metadata for deep links, entity IDs, push payload data, etc.) are optional — adapters may use them for routing or client-side handling, and empty `data` is omitted from JSON.
 
 **Response (201):**
 ```json
@@ -73,6 +77,10 @@ The webhook sender POSTs the following JSON:
   "title": "New message received",
   "body": "You have a new message from Alice",
   "channel": "in_app",
+  "data": {
+    "deep_link": "/messages/msg-42",
+    "type": "message.created"
+  },
   "sent_at": "2025-01-15T10:30:00Z"
 }
 ```

@@ -17,4 +17,7 @@ type NotificationMessage struct {
 	Title   string `json:"title"`
 	Body    string `json:"body"`
 	Channel string `json:"channel,omitempty"` // e.g. "in_app", "webhook" — adapter-specific
+	// Data holds optional structured metadata (deep links, entity IDs,
+	// notification type, push payload data) forwarded to delivery adapters.
+	Data map[string]string `json:"data,omitempty"`
 }
