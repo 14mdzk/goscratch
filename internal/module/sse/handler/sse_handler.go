@@ -3,6 +3,7 @@ package handler
 import (
 	"bufio"
 	"fmt"
+	"net"
 	"strings"
 	"time"
 
@@ -15,7 +16,12 @@ import (
 	"github.com/14mdzk/goscratch/pkg/response"
 )
 
-const defaultHeartbeatInterval = 30 * time.Second
+const (
+	defaultHeartbeatInterval = 30 * time.Second
+	defaultWriteDeadline     = 10 * time.Second
+)
+
+var sseFieldSanitizer = strings.NewReplacer("\r", "", "\n", "")
 
 // Handler handles SSE HTTP requests
 type Handler struct {
@@ -81,6 +87,7 @@ func (h *Handler) Subscribe(c *fiber.Ctx) error {
 	c.Set("X-Accel-Buffering", "no")
 
 	broker := h.broker
+	conn := c.Context().Conn()
 	heartbeat := h.heartbeatInterval
 	if heartbeat <= 0 {
 		heartbeat = defaultHeartbeatInterval
@@ -88,6 +95,14 @@ func (h *Handler) Subscribe(c *fiber.Ctx) error {
 
 	c.Context().SetBodyStreamWriter(func(w *bufio.Writer) {
 		defer broker.Unsubscribe(connID)
+
+		// FastHTTP installs server.WriteTimeout once at response start, which
+		// would kill idle long-lived SSE streams after e.g. 10s before the
+		// first heartbeat. Clear the initial deadline while idle and enforce a
+		// bounded per-write deadline on each flush instead.
+		if conn != nil {
+			_ = conn.SetWriteDeadline(time.Time{})
+		}
 
 		ticker := time.NewTicker(heartbeat)
 		defer ticker.Stop()
@@ -98,14 +113,18 @@ func (h *Handler) Subscribe(c *fiber.Ctx) error {
 				if !ok {
 					return
 				}
-				if err := writeSSEEvent(w, event); err != nil {
+				if err := writeWithDeadline(conn, func() error {
+					return writeSSEEvent(w, event)
+				}); err != nil {
 					return
 				}
 			case <-ticker.C:
-				if _, err := fmt.Fprint(w, ": ping\n\n"); err != nil {
-					return
-				}
-				if err := w.Flush(); err != nil {
+				if err := writeWithDeadline(conn, func() error {
+					if _, err := fmt.Fprint(w, ": ping\n\n"); err != nil {
+						return err
+					}
+					return w.Flush()
+				}); err != nil {
 					return
 				}
 			}
@@ -115,19 +134,31 @@ func (h *Handler) Subscribe(c *fiber.Ctx) error {
 	return nil
 }
 
+func writeWithDeadline(conn net.Conn, fn func() error) error {
+	if conn != nil {
+		_ = conn.SetWriteDeadline(time.Now().Add(defaultWriteDeadline))
+		defer func() {
+			_ = conn.SetWriteDeadline(time.Time{})
+		}()
+	}
+	return fn()
+}
+
 func writeSSEEvent(w *bufio.Writer, event port.Event) error {
-	if event.ID != "" {
-		if _, err := fmt.Fprintf(w, "id: %s\n", event.ID); err != nil {
+	if id := sseFieldSanitizer.Replace(event.ID); id != "" {
+		if _, err := fmt.Fprintf(w, "id: %s\n", id); err != nil {
 			return err
 		}
 	}
-	if event.Event != "" {
-		if _, err := fmt.Fprintf(w, "event: %s\n", event.Event); err != nil {
+	if evName := sseFieldSanitizer.Replace(event.Event); evName != "" {
+		if _, err := fmt.Fprintf(w, "event: %s\n", evName); err != nil {
 			return err
 		}
 	}
 	if len(event.Data) > 0 {
-		for _, line := range strings.Split(string(event.Data), "\n") {
+		normalized := strings.ReplaceAll(string(event.Data), "\r\n", "\n")
+		normalized = strings.ReplaceAll(normalized, "\r", "\n")
+		for _, line := range strings.Split(normalized, "\n") {
 			if _, err := fmt.Fprintf(w, "data: %s\n", line); err != nil {
 				return err
 			}
@@ -150,6 +181,14 @@ func (h *Handler) Broadcast(c *fiber.Ctx) error {
 	if err := c.BodyParser(&req); err != nil {
 		return response.Fail(c, apperr.BadRequestf("Invalid request body"))
 	}
+
+	if strings.ContainsAny(req.Event, "\r\n") {
+		return response.Fail(c, apperr.BadRequestf("Event type must not contain newline characters"))
+	}
+
+	req.Event = strings.TrimSpace(req.Event)
+	req.Topic = strings.TrimSpace(req.Topic)
+	req.UserID = strings.TrimSpace(req.UserID)
 
 	if req.Event == "" {
 		return response.Fail(c, apperr.BadRequestf("Event type is required"))

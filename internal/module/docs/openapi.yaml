@@ -1069,6 +1069,7 @@ paths:
       summary: Subscribe to SSE stream
       description: |
         Opens a Server-Sent Events stream for the authenticated user.
+        Sets `X-Accel-Buffering: no` and emits `: ping` comment heartbeats at the configured interval (`SSE_HEARTBEAT_INTERVAL_SEC`, default 30s) so proxies keep idle streams open.
         Optionally subscribe to specific topics via the `topics` query parameter.
         Requires authentication.
       security:

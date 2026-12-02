@@ -100,14 +100,15 @@ Or target a specific user privately across all of their active tabs/connections:
 | `sse.heartbeat_interval_sec` | `SSE_HEARTBEAT_INTERVAL_SEC` | `30` | Keep-alive `: ping` interval in seconds (<= 0 defaults to 30s) |
 
 - When `sse.enabled=false`, a `NoOpBroker` is used that silently discards all events.
-- When `sse.enabled=true` and `sse.backend="redis"`, `redis.enabled=true` is required and startup fails fast if Redis is unreachable rather than silently falling back to single-instance memory delivery (ADR-012). During post-boot transient Redis publish failures, `RedisBroker` logs a warning and delivers to local subscribers.
+- When `sse.enabled=true` and `sse.backend="redis"`, `redis.enabled=true` is required and startup fails fast if Redis is unreachable rather than silently falling back to single-instance memory delivery (ADR-012). During post-boot transient Redis publish failures, `RedisBroker` logs a warning and falls back to local delivery; remote instances do not receive that event during the outage (and a late-committed publish after a client timeout could deliver locally twice).
+- The configured Redis instance must be trusted: any client allowed to `PUBLISH` on `sse.redis_channel` can emit `broadcast`, `topic`, or `user` envelopes.
 
 ## Architecture
 
-- `internal/module/sse/` - HTTP handler (`SubscribeUser`, heartbeat loop, `Broadcast`) and module routing
+- `internal/module/sse/` - HTTP handler (`SubscribeUser`, heartbeat loop with per-write deadlines, `Broadcast`) and module routing
 - `internal/adapter/sse/broker.go` - In-memory `Broker` tracking per-connection channels (`clientID`), optional topics, and `userID` → connection index for private `SendToUser` across multiple tabs
-- `internal/adapter/sse/redis_broker.go` - `RedisBroker` wrapping local `Broker` over Redis Pub/Sub (`sse:events:v1`) for multi-replica API and worker-to-API event fan-out
-- On subscribe, the handler creates a per-connection UUID, calls `SubscribeUser(connID, userID, topics...)`, sets anti-buffering headers (`X-Accel-Buffering: no`), emits `: ping\n\n` heartbeats, and calls `Unsubscribe(connID)` on stream exit
+- `internal/adapter/sse/redis_broker.go` - `RedisBroker` wrapping local `Broker` over Redis Pub/Sub (`sse:events:v1`) for multi-replica API event fan-out
+- On subscribe, the handler creates a per-connection UUID, calls `SubscribeUser(connID, userID, topics...)`, sets anti-buffering headers (`X-Accel-Buffering: no`), clears FastHTTP's initial `WriteTimeout` deadline while idle (applying a 10s deadline per event/`: ping` flush), emits `: ping\n\n` heartbeats, and calls `Unsubscribe(connID)` on stream exit
 - `BroadcastToTopic` delivers to clients subscribed to that topic as well as topic-less wildcard clients; `SendToUser` delivers only to connections authenticated as that `userID`
 
 ## Dependencies
