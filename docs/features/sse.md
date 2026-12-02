@@ -2,15 +2,15 @@
 
 ## Overview
 
-Real-time event streaming via Server-Sent Events. Clients subscribe to an SSE stream and receive events pushed by the server. Supports topic-based routing so clients only receive events for topics they care about. An admin endpoint allows broadcasting events to all clients or to a specific topic.
+Real-time event streaming via Server-Sent Events. Clients subscribe to an SSE stream and receive events pushed by the server. Supports per-user private delivery (`SendToUser`), topic-based routing (`BroadcastToTopic`), global broadcasts (`Broadcast`), keep-alive heartbeats (`: ping`), and optional multi-instance fan-out over Redis Pub/Sub.
 
 ## API Endpoints
 
 | Method | Path | Auth | Permission | Description |
 |--------|------|------|------------|-------------|
 | GET | `/api/sse/subscribe` | JWT | (none) | Subscribe to SSE event stream |
-| POST | `/api/sse/broadcast` | JWT | `sse:broadcast` | Broadcast an event |
-| GET | `/api/sse/clients` | JWT | `sse:read` | Get connected client count |
+| POST | `/api/sse/broadcast` | JWT | `sse:broadcast` | Broadcast an event (global, topic, or user) |
+| GET | `/api/sse/clients` | JWT | `sse:read` | Get connected client count on this instance |
 
 ## Request/Response Examples
 
@@ -22,9 +22,11 @@ Real-time event streaming via Server-Sent Events. Clients subscribe to an SSE st
 |-------|------|----------|-------------|
 | `topics` | string | no | Comma-separated list of topics to subscribe to |
 
-**Response:** `text/event-stream`
+**Response:** `text/event-stream` (`Cache-Control: no-cache`, `Connection: keep-alive`, `X-Accel-Buffering: no`)
 
 ```
+: ping
+
 event: order.created
 data: {"order_id": "123", "total": 99.99}
 
@@ -35,11 +37,12 @@ data: You have a new message
 ```
 
 The SSE stream follows the standard format:
+- `: ping` - Comment heartbeat sent every `sse.heartbeat_interval_sec` seconds so proxies keep idle streams alive
 - `id:` - Optional event ID
 - `event:` - Event type name
-- `data:` - Event payload
+- `data:` - Event payload (multi-line payloads emit one `data:` line per newline)
 - `retry:` - Optional reconnection time in milliseconds
-- Each event is terminated by a blank line
+- Each frame is terminated by a blank line
 
 ### POST /api/sse/broadcast
 
@@ -52,7 +55,18 @@ The SSE stream follows the standard format:
 }
 ```
 
-If `topic` is omitted, the event is broadcast to all connected clients.
+Or target a specific user privately across all of their active tabs/connections:
+```json
+{
+  "event": "notification",
+  "data": "{\"id\":\"notif-1\",\"title\":\"Hello\"}",
+  "user_id": "usr_abc123"
+}
+```
+
+- `topic` and `user_id` are mutually exclusive (providing both returns `400 Bad Request`).
+- Omitting both broadcasts the event to all connected clients.
+- Use `SendToUser` (or `user_id`) for private user notifications; do **not** send private data over `BroadcastToTopic`, because clients subscribing without `?topics=` receive all topic broadcasts.
 
 **Response (200):**
 ```json
@@ -74,26 +88,31 @@ If `topic` is omitted, the event is broadcast to all connected clients.
 }
 ```
 
+> Note: `ClientCount()` reports connections held by the local API instance handling the request, even when `sse.backend="redis"`.
+
 ## Configuration
 
 | Key | Env | Default | Description |
 |-----|-----|---------|-------------|
 | `sse.enabled` | `SSE_ENABLED` | `false` | Enable the SSE broker |
+| `sse.backend` | `SSE_BACKEND` | `"memory"` | Broker backend: `"memory"` (single instance) or `"redis"` (multi-replica Pub/Sub) |
+| `sse.redis_channel` | `SSE_REDIS_CHANNEL` | `"sse:events:v1"` | Redis Pub/Sub channel when `sse.backend="redis"` |
+| `sse.heartbeat_interval_sec` | `SSE_HEARTBEAT_INTERVAL_SEC` | `30` | Keep-alive `: ping` interval in seconds (<= 0 defaults to 30s) |
 
-When disabled, a NoOp broker is used that silently discards all events.
+- When `sse.enabled=false`, a `NoOpBroker` is used that silently discards all events.
+- When `sse.enabled=true` and `sse.backend="redis"`, `redis.enabled=true` is required and startup fails fast if Redis is unreachable rather than silently falling back to single-instance memory delivery (ADR-012). During post-boot transient Redis publish failures, `RedisBroker` logs a warning and delivers to local subscribers.
 
 ## Architecture
 
-- `internal/module/sse/` - HTTP handler and module routing
-- `internal/adapter/sse/` - In-memory broker implementing `port.SSEBroker`
-- The broker maintains a map of client subscriptions with buffered channels (buffer size: 100)
-- On subscribe, the handler sets SSE headers (`Content-Type: text/event-stream`, `Cache-Control: no-cache`, `Connection: keep-alive`) and streams events via `SetBodyStreamWriter`
-- On client disconnect, the client is unsubscribed from the broker
-- `BroadcastToTopic` only delivers to clients subscribed to that specific topic
+- `internal/module/sse/` - HTTP handler (`SubscribeUser`, heartbeat loop, `Broadcast`) and module routing
+- `internal/adapter/sse/broker.go` - In-memory `Broker` tracking per-connection channels (`clientID`), optional topics, and `userID` → connection index for private `SendToUser` across multiple tabs
+- `internal/adapter/sse/redis_broker.go` - `RedisBroker` wrapping local `Broker` over Redis Pub/Sub (`sse:events:v1`) for multi-replica API and worker-to-API event fan-out
+- On subscribe, the handler creates a per-connection UUID, calls `SubscribeUser(connID, userID, topics...)`, sets anti-buffering headers (`X-Accel-Buffering: no`), emits `: ping\n\n` heartbeats, and calls `Unsubscribe(connID)` on stream exit
+- `BroadcastToTopic` delivers to clients subscribed to that topic as well as topic-less wildcard clients; `SendToUser` delivers only to connections authenticated as that `userID`
 
 ## Dependencies
 
 | Port | Adapter | Purpose |
 |------|---------|---------|
-| `port.SSEBroker` | In-memory / NoOp | Event subscription and broadcasting |
+| `port.SSEBroker` | Memory / Redis Pub/Sub / NoOp | Event subscription, user targeting, and multi-replica broadcasting |
 | `port.Authorizer` | Casbin / NoOp | Permission checks on broadcast/clients endpoints |

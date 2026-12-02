@@ -1096,7 +1096,7 @@ paths:
       operationId: sseBroadcast
       tags: [SSE]
       summary: Broadcast event
-      description: Broadcasts an event to all connected SSE clients, or to a specific topic. Requires `sse:broadcast` permission.
+      description: Broadcasts an event to all connected SSE clients, to a specific topic, or privately to a specific user (`user_id`, mutually exclusive with `topic`). Requires `sse:broadcast` permission.
       security:
         - bearerAuth: []
       requestBody:
@@ -1863,7 +1863,10 @@ components:
           description: Event payload data
         topic:
           type: string
-          description: Optional topic to broadcast to (omit for global broadcast)
+          description: Optional topic to broadcast to (mutually exclusive with user_id; omit both for global broadcast)
+        user_id:
+          type: string
+          description: Optional target user ID for private per-user delivery across active connections (mutually exclusive with topic)
 
     # ── Jobs ──────────────────────────────────────────────────────────────
     DispatchJobRequest:

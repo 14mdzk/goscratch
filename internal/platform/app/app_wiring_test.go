@@ -72,7 +72,10 @@ func TestInitAdapters_DisabledUseNoOp(t *testing.T) {
 	require.NoError(t, err)
 	assert.IsType(t, &cache.NoOpCache{}, cacheAdapter)
 	assert.IsType(t, &cache.NoOpCache{}, rateLimiter)
-	assert.IsType(t, &sse.NoOpBroker{}, initSSE(cfg))
+	sseBroker, sseRedisClient, err := initSSE(context.Background(), cfg, log)
+	require.NoError(t, err)
+	assert.IsType(t, &sse.NoOpBroker{}, sseBroker)
+	assert.Nil(t, sseRedisClient)
 	assert.IsType(t, &emailadapter.NoOpSender{}, initEmail(cfg, log))
 	assert.IsType(t, &notificationadapter.NoOpSender{}, initNotification(cfg, log))
 
@@ -248,4 +251,81 @@ func TestInitHTTP_WithRateLimit(t *testing.T) {
 	assert.Nil(t, h.metricsServer)
 	require.NotNil(t, h.rateLimitCloser)
 	require.NoError(t, h.rateLimitCloser.Close())
+}
+
+func TestInitSSE(t *testing.T) {
+	log := newWiringTestLogger()
+
+	t.Run("memory_backend_default", func(t *testing.T) {
+		cfg := &config.Config{
+			SSE: config.SSEConfig{Enabled: true},
+		}
+		broker, client, err := initSSE(context.Background(), cfg, log)
+		require.NoError(t, err)
+		assert.IsType(t, &sse.Broker{}, broker)
+		assert.Nil(t, client)
+		require.NoError(t, broker.Close())
+	})
+
+	t.Run("redis_backend_connects_with_miniredis", func(t *testing.T) {
+		mr := miniredis.RunT(t)
+		host, portStr, err := net.SplitHostPort(mr.Addr())
+		require.NoError(t, err)
+		portNum, err := strconv.Atoi(portStr)
+		require.NoError(t, err)
+
+		cfg := &config.Config{
+			Redis: config.RedisConfig{Enabled: true, Host: host, Port: portNum},
+			SSE:   config.SSEConfig{Enabled: true, Backend: "redis", RedisChannel: "sse:events:v1"},
+		}
+		broker, client, err := initSSE(context.Background(), cfg, log)
+		require.NoError(t, err)
+		assert.IsType(t, &sse.RedisBroker{}, broker)
+		require.NotNil(t, client)
+		require.NoError(t, broker.Close())
+		require.NoError(t, client.Close())
+	})
+
+	t.Run("redis_backend_fails_fast_when_redis_disabled", func(t *testing.T) {
+		cfg := &config.Config{
+			Redis: config.RedisConfig{Enabled: false},
+			SSE:   config.SSEConfig{Enabled: true, Backend: "redis"},
+		}
+		broker, client, err := initSSE(context.Background(), cfg, log)
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "requires redis.enabled=true")
+		assert.Nil(t, broker)
+		assert.Nil(t, client)
+	})
+
+	t.Run("redis_backend_fails_fast_when_unreachable", func(t *testing.T) {
+		ln, err := net.Listen("tcp", "127.0.0.1:0")
+		require.NoError(t, err)
+		host, portStr, err := net.SplitHostPort(ln.Addr().String())
+		require.NoError(t, err)
+		require.NoError(t, ln.Close())
+		portNum, err := strconv.Atoi(portStr)
+		require.NoError(t, err)
+
+		cfg := &config.Config{
+			Redis: config.RedisConfig{Enabled: true, Host: host, Port: portNum},
+			SSE:   config.SSEConfig{Enabled: true, Backend: "redis"},
+		}
+		broker, client, err := initSSE(context.Background(), cfg, log)
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "sse redis backend init failed")
+		assert.Nil(t, broker)
+		assert.Nil(t, client)
+	})
+
+	t.Run("unsupported_backend_fails_fast", func(t *testing.T) {
+		cfg := &config.Config{
+			SSE: config.SSEConfig{Enabled: true, Backend: "nats"},
+		}
+		broker, client, err := initSSE(context.Background(), cfg, log)
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "unsupported sse.backend")
+		assert.Nil(t, broker)
+		assert.Nil(t, client)
+	})
 }

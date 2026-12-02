@@ -355,3 +355,76 @@ func TestLoad_TracingInsecureEnvOverride(t *testing.T) {
 	require.NoError(t, err)
 	assert.False(t, cfg.Observability.Tracing.Insecure)
 }
+
+func TestValidate_SSEConfig(t *testing.T) {
+	baseJWT := JWTConfig{
+		Secret:   "a-32-byte-real-secret-xxxxxxxxxx",
+		Issuer:   "goscratch",
+		Audience: "goscratch-api",
+	}
+
+	t.Run("disabled_ignores_backend", func(t *testing.T) {
+		cfg := &Config{
+			JWT: baseJWT,
+			SSE: SSEConfig{Enabled: false, Backend: "redis"},
+		}
+		require.NoError(t, cfg.Validate())
+	})
+
+	t.Run("enabled_memory_ok_without_redis", func(t *testing.T) {
+		cfg := &Config{
+			JWT: baseJWT,
+			SSE: SSEConfig{Enabled: true, Backend: "memory"},
+		}
+		require.NoError(t, cfg.Validate())
+	})
+
+	t.Run("enabled_redis_requires_redis_enabled", func(t *testing.T) {
+		cfg := &Config{
+			JWT:   baseJWT,
+			Redis: RedisConfig{Enabled: false},
+			SSE:   SSEConfig{Enabled: true, Backend: "redis"},
+		}
+		err := cfg.Validate()
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "REDIS_ENABLED=true")
+	})
+
+	t.Run("enabled_redis_with_redis_enabled_ok", func(t *testing.T) {
+		cfg := &Config{
+			JWT:   baseJWT,
+			Redis: RedisConfig{Enabled: true},
+			SSE:   SSEConfig{Enabled: true, Backend: "redis"},
+		}
+		require.NoError(t, cfg.Validate())
+	})
+
+	t.Run("unsupported_backend_rejected", func(t *testing.T) {
+		cfg := &Config{
+			JWT: baseJWT,
+			SSE: SSEConfig{Enabled: true, Backend: "kafka"},
+		}
+		err := cfg.Validate()
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "unsupported sse.backend")
+	})
+}
+
+func TestSSE_HeartbeatIntervalAndEnvOverrides(t *testing.T) {
+	assert.Equal(t, 30, int(SSEConfig{}.HeartbeatInterval().Seconds()))
+	assert.Equal(t, 30, int(SSEConfig{HeartbeatIntervalSec: -5}.HeartbeatInterval().Seconds()))
+	assert.Equal(t, 15, int(SSEConfig{HeartbeatIntervalSec: 15}.HeartbeatInterval().Seconds()))
+
+	path := writeTempConfig(t, validConfigJSON)
+	t.Setenv("SSE_ENABLED", "true")
+	t.Setenv("SSE_BACKEND", "redis")
+	t.Setenv("SSE_REDIS_CHANNEL", "custom:sse:v1")
+	t.Setenv("SSE_HEARTBEAT_INTERVAL_SEC", "45")
+
+	cfg, err := Load(path)
+	require.NoError(t, err)
+	assert.True(t, cfg.SSE.Enabled)
+	assert.Equal(t, "redis", cfg.SSE.Backend)
+	assert.Equal(t, "custom:sse:v1", cfg.SSE.RedisChannel)
+	assert.Equal(t, 45, cfg.SSE.HeartbeatIntervalSec)
+}

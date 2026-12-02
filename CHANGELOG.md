@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- Multi-instance SSE Redis broker, per-user targeting, and stream heartbeat: added `SubscribeUser` and `SendToUser` to `port.SSEBroker` (`internal/port/sse.go`), `internal/adapter/sse/broker.go`, and `internal/adapter/sse/noop.go` for multi-tab private user delivery without topic wildcard leaks; added `internal/adapter/sse/redis_broker.go` (`sse:events:v1`) for cross-replica fan-out over Redis Pub/Sub with fail-fast startup (`sse.backend`, `SSE_BACKEND`, `sse.redis_channel`, `SSE_REDIS_CHANNEL`); added `SSE_HEARTBEAT_INTERVAL_SEC` (`: ping\n\n`), `X-Accel-Buffering: no`, multi-line `data:` formatting, and optional mutually-exclusive `user_id` targeting on `POST /api/sse/broadcast` (`internal/module/sse/handler/sse_handler.go`, `internal/module/docs/openapi.yaml`, `docs/features/sse.md`, `deploy/docker/.env.example`).
+
 ## [1.4.0] - 2026-11-30 — Architecture hardening, optional PostGIS, full CRUD scaffold, deploy & CI parity
 
 Post-v1.3 hardening and starter-kit polish release: modularized app wiring, single injected JWT auth middleware, fail-fast Redis/S3 startup (`ADR-012`), segregated narrow ports (`Transactor`, `RateLimiter`, `Enforcer`, `PolicyEnforcer`), bounded shutdown phases, configurable OTLP TLS (`TRACING_INSECURE`), archived v1.x audit trail (`archive/audit-v1.x`) and optional PostGIS (`ADR-013`, `archive/postgis-v1.x` / `v1.3-postgis`, multi-arch `postgres:18`), full 10-file CRUD module scaffold, aligned quickstart/deploy/Nginx/Prometheus configs on `:8080`, 100% handler coverage on `auth`/`user`/`job`, and PostgreSQL + scaffold smoke CI gates.

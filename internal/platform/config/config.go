@@ -137,7 +137,36 @@ type S3Storage struct {
 }
 
 type SSEConfig struct {
-	Enabled bool `json:"enabled" env:"SSE_ENABLED"`
+	Enabled              bool   `json:"enabled" env:"SSE_ENABLED"`
+	Backend              string `json:"backend" env:"SSE_BACKEND"`
+	RedisChannel         string `json:"redis_channel" env:"SSE_REDIS_CHANNEL"`
+	HeartbeatIntervalSec int    `json:"heartbeat_interval_sec" env:"SSE_HEARTBEAT_INTERVAL_SEC"`
+}
+
+// Validate checks the SSE configuration for consistency when SSE is enabled.
+func (c SSEConfig) Validate(redisEnabled bool) error {
+	if !c.Enabled {
+		return nil
+	}
+	switch c.Backend {
+	case "", "memory":
+		return nil
+	case "redis":
+		if !redisEnabled {
+			return fmt.Errorf("sse.backend=\"redis\" requires redis.enabled=true: set REDIS_ENABLED=true or use SSE_BACKEND=memory")
+		}
+		return nil
+	default:
+		return fmt.Errorf("unsupported sse.backend %q: must be \"memory\" or \"redis\"", c.Backend)
+	}
+}
+
+// HeartbeatInterval returns the SSE keep-alive ping interval, defaulting to 30s.
+func (c SSEConfig) HeartbeatInterval() time.Duration {
+	if c.HeartbeatIntervalSec <= 0 {
+		return 30 * time.Second
+	}
+	return time.Duration(c.HeartbeatIntervalSec) * time.Second
 }
 
 type AuditConfig struct {
@@ -335,6 +364,9 @@ func (c *Config) Validate() error {
 		return fmt.Errorf("jwt.audience is required: set JWT_AUDIENCE to the expected audience (e.g. \"goscratch-api\")")
 	}
 	if err := c.Notification.Validate(); err != nil {
+		return err
+	}
+	if err := c.SSE.Validate(c.Redis.Enabled); err != nil {
 		return err
 	}
 	return nil

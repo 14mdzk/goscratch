@@ -39,6 +39,7 @@ type infraDeps struct {
 	notification       port.NotificationSender
 	tracerShutdown     func(context.Context) error
 	watcherRedisClient *redis.Client
+	sseRedisClient     *redis.Client
 }
 
 func initInfra(ctx context.Context, cfg *config.Config, log *logger.Logger) (*infraDeps, error) {
@@ -72,11 +73,22 @@ func initInfra(ctx context.Context, cfg *config.Config, log *logger.Logger) (*in
 		return nil, err
 	}
 
-	sseBroker := initSSE(cfg)
+	sseBroker, sseRedisClient, err := initSSE(ctx, cfg, log)
+	if err != nil {
+		_ = storageAdapter.Close()
+		_ = queueAdapter.Close()
+		_ = cacheAdapter.Close()
+		pool.Close()
+		return nil, err
+	}
 	auditor := initAuditor(cfg, pool, log)
 
 	authorizer, watcherRedisClient, err := initAuthorizer(ctx, cfg, log)
 	if err != nil {
+		_ = sseBroker.Close()
+		if sseRedisClient != nil {
+			_ = sseRedisClient.Close()
+		}
 		_ = storageAdapter.Close()
 		_ = queueAdapter.Close()
 		_ = cacheAdapter.Close()
@@ -101,6 +113,7 @@ func initInfra(ctx context.Context, cfg *config.Config, log *logger.Logger) (*in
 		notification:       notificationSender,
 		tracerShutdown:     tracerShutdown,
 		watcherRedisClient: watcherRedisClient,
+		sseRedisClient:     sseRedisClient,
 	}, nil
 }
 
@@ -202,11 +215,38 @@ func initStorage(ctx context.Context, cfg *config.Config, log *logger.Logger) (p
 	}
 }
 
-func initSSE(cfg *config.Config) port.SSEBroker {
-	if cfg.SSE.Enabled {
-		return sse.NewBroker(100)
+// initSSE initializes the configured SSE broker. Disabled mode uses NoOpBroker;
+// "memory" (or empty) uses the in-memory Broker; "redis" requires redis.enabled=true
+// and fails fast if Redis is unreachable rather than silently falling back to
+// single-instance delivery.
+func initSSE(ctx context.Context, cfg *config.Config, log *logger.Logger) (port.SSEBroker, *redis.Client, error) {
+	if !cfg.SSE.Enabled {
+		return sse.NewNoOpBroker(), nil, nil
 	}
-	return sse.NewNoOpBroker()
+
+	switch cfg.SSE.Backend {
+	case "", "memory":
+		return sse.NewBroker(100), nil, nil
+	case "redis":
+		if !cfg.Redis.Enabled {
+			return nil, nil, fmt.Errorf("sse.backend=\"redis\" requires redis.enabled=true")
+		}
+		log.Info("Initializing Redis SSE broker...", "channel", cfg.SSE.RedisChannel)
+		sseRedisClient := redis.NewClient(&redis.Options{
+			Addr:     cfg.Redis.Addr(),
+			Password: cfg.Redis.Password,
+			DB:       cfg.Redis.DB,
+		})
+		broker, err := sse.NewRedisBroker(ctx, sseRedisClient, 100, cfg.SSE.RedisChannel, log)
+		if err != nil {
+			_ = sseRedisClient.Close()
+			return nil, nil, fmt.Errorf("sse redis backend init failed: %w", err)
+		}
+		log.Info("Redis SSE broker initialized successfully")
+		return broker, sseRedisClient, nil
+	default:
+		return nil, nil, fmt.Errorf("unsupported sse.backend %q: must be \"memory\" or \"redis\"", cfg.SSE.Backend)
+	}
 }
 
 // initAuditor initializes audit logging. The Postgres auditor is wrapped so

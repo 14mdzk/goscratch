@@ -41,6 +41,10 @@ type App struct {
 	// watcher. Non-nil only when the watcher is wired (Redis + authorization
 	// both enabled and subscribe succeeded); closed at shutdown.
 	watcherRedisClient *redis.Client
+	// sseRedisClient is the dedicated Redis connection of the Redis SSE
+	// broker. Non-nil only when sse.enabled=true and sse.backend="redis";
+	// closed at shutdown after a.SSE.Close() drains local streams.
+	sseRedisClient *redis.Client
 }
 
 // New creates a new App instance with all dependencies
@@ -94,6 +98,7 @@ func New(ctx context.Context, cfg *config.Config) (*App, error) {
 		rateLimitCloser:    httpLayer.rateLimitCloser,
 		inProcessWorker:    inProcessWorker,
 		watcherRedisClient: infra.watcherRedisClient,
+		sseRedisClient:     infra.sseRedisClient,
 	}, nil
 }
 
@@ -229,6 +234,9 @@ func (a *App) Shutdown(ctx context.Context) error {
 		}
 		if a.watcherRedisClient != nil {
 			_ = a.watcherRedisClient.Close()
+		}
+		if a.sseRedisClient != nil {
+			_ = a.sseRedisClient.Close()
 		}
 		if a.Queue != nil {
 			_ = a.Queue.Close()

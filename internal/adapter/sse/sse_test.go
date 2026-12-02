@@ -53,6 +53,20 @@ func TestNoOpBroker_SendTo_NoOp(t *testing.T) {
 	b.SendTo("client1", port.Event{Data: []byte("test")})
 }
 
+func TestNoOpBroker_SubscribeUser_ReturnsClosedChannel(t *testing.T) {
+	b := NewNoOpBroker()
+	ch := b.SubscribeUser("client1", "user-1", "topic1")
+
+	event, ok := <-ch
+	assert.False(t, ok, "channel should be closed")
+	assert.Equal(t, port.Event{}, event)
+}
+
+func TestNoOpBroker_SendToUser_NoOp(t *testing.T) {
+	b := NewNoOpBroker()
+	b.SendToUser("user-1", port.Event{Data: []byte("test")})
+}
+
 func TestNoOpBroker_ClientCount_ReturnsZero(t *testing.T) {
 	b := NewNoOpBroker()
 	assert.Equal(t, 0, b.ClientCount())
@@ -492,4 +506,116 @@ func TestBroker_Subscribe_DuplicateConnID_ClosesPrior(t *testing.T) {
 	}
 
 	assert.Equal(t, 1, b.ClientCount(), "duplicate id must not double-count")
+}
+
+// =============================================================================
+// Per-user targeting (SubscribeUser / SendToUser) tests
+// =============================================================================
+
+func TestBroker_SendToUser_MultiTabAndIsolation(t *testing.T) {
+	b := NewBroker(10)
+	defer b.Close()
+
+	// Two tabs for user-A, one tab for user-B, and a topic-less wildcard client.
+	chA1 := b.SubscribeUser("conn-a1", "user-A")
+	chA2 := b.SubscribeUser("conn-a2", "user-A", "orders")
+	chB := b.SubscribeUser("conn-b1", "user-B")
+	chAnon := b.Subscribe("conn-anon") // no topics, no userID
+
+	event := port.NewEvent("notification", []byte(`{"id":"n1"}`))
+	b.SendToUser("user-A", event)
+
+	for _, ch := range []<-chan port.Event{chA1, chA2} {
+		select {
+		case got := <-ch:
+			assert.Equal(t, event, got)
+		case <-time.After(time.Second):
+			t.Fatal("user-A tab should receive SendToUser event")
+		}
+	}
+
+	for _, name := range []struct {
+		label string
+		ch    <-chan port.Event
+	}{
+		{"user-B", chB},
+		{"wildcard/anon", chAnon},
+	} {
+		select {
+		case ev := <-name.ch:
+			t.Fatalf("%s should not receive user-A private event, got %+v", name.label, ev)
+		case <-time.After(50 * time.Millisecond):
+		}
+	}
+}
+
+func TestBroker_SendToUser_EmptyAndUnknownNoOp(t *testing.T) {
+	b := NewBroker(4)
+	defer b.Close()
+
+	chUnbound := b.Subscribe("anon-conn")
+	b.SendToUser("", port.NewEvent("leak", []byte("nope")))
+	b.SendToUser("missing-user", port.NewEvent("dm", []byte("hello")))
+
+	select {
+	case ev := <-chUnbound:
+		t.Fatalf("unbound connection must not receive empty-userID event, got %+v", ev)
+	case <-time.After(40 * time.Millisecond):
+	}
+}
+
+func TestBroker_SubscribeUser_UnsubscribeCleansUserIndex(t *testing.T) {
+	b := NewBroker(4)
+	defer b.Close()
+
+	ch1 := b.SubscribeUser("conn-1", "user-1")
+	ch2 := b.SubscribeUser("conn-2", "user-1")
+
+	require.Len(t, b.users["user-1"], 2)
+
+	b.Unsubscribe("conn-1")
+	_, ok1 := <-ch1
+	assert.False(t, ok1)
+	require.Len(t, b.users["user-1"], 1)
+
+	b.SendToUser("user-1", port.NewEvent("ping", []byte("still-here")))
+	select {
+	case got := <-ch2:
+		assert.Equal(t, []byte("still-here"), got.Data)
+	case <-time.After(time.Second):
+		t.Fatal("second tab should still receive events")
+	}
+
+	b.Unsubscribe("conn-2")
+	_, exists := b.users["user-1"]
+	assert.False(t, exists, "user index entry must be deleted when last tab disconnects")
+}
+
+func TestBroker_SubscribeUser_DuplicateConnIDReassignsUser(t *testing.T) {
+	b := NewBroker(4)
+	defer b.Close()
+
+	first := b.SubscribeUser("shared-conn", "user-old")
+	second := b.SubscribeUser("shared-conn", "user-new")
+
+	_, okOld := <-first
+	assert.False(t, okOld, "prior channel must close")
+	_, hasOld := b.users["user-old"]
+	assert.False(t, hasOld, "old user mapping must be cleaned up on collision")
+	require.Contains(t, b.users["user-new"], "shared-conn")
+
+	b.SendToUser("user-old", port.NewEvent("old", []byte("1")))
+	select {
+	case ev := <-second:
+		t.Fatalf("reassigned conn must not receive events for old user: %+v", ev)
+	case <-time.After(40 * time.Millisecond):
+	}
+
+	b.SendToUser("user-new", port.NewEvent("new", []byte("2")))
+	select {
+	case ev := <-second:
+		assert.Equal(t, []byte("2"), ev.Data)
+	case <-time.After(time.Second):
+		t.Fatal("reassigned conn should receive events for new user")
+	}
 }
