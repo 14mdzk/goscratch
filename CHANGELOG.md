@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- Structured notification metadata: added optional `Data map[string]string` (`data,omitempty`) to `port.NotificationMessage` (`internal/port/notification.go`) and `handlers.NotificationPayload` (`internal/worker/handlers/notification_handler.go`) for deep links, entity IDs, and push metadata (`docs/features/notifications.md`).
 - Multi-instance SSE Redis broker, per-user targeting, and stream heartbeat: added `SubscribeUser` and `SendToUser` to `port.SSEBroker` (`internal/port/sse.go`), `internal/adapter/sse/broker.go`, and `internal/adapter/sse/noop.go` for multi-tab private user delivery without topic wildcard leaks; added `internal/adapter/sse/redis_broker.go` (`sse:events:v1`) for cross-replica fan-out over Redis Pub/Sub with fail-fast startup (`sse.backend`, `SSE_BACKEND`, `sse.redis_channel`, `SSE_REDIS_CHANNEL`); added `SSE_HEARTBEAT_INTERVAL_SEC` (`: ping\n\n`), `X-Accel-Buffering: no`, multi-line `data:` formatting, and optional mutually-exclusive `user_id` targeting on `POST /api/sse/broadcast` (`internal/module/sse/handler/sse_handler.go`, `internal/module/docs/openapi.yaml`, `docs/features/sse.md`, `deploy/docker/.env.example`).
 
 ## [1.4.0] - 2026-11-30 — Architecture hardening, optional PostGIS, full CRUD scaffold, deploy & CI parity

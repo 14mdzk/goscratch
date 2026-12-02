@@ -252,6 +252,35 @@ func TestNotificationHandler_Handle(t *testing.T) {
 		}, sender.sent[0])
 	})
 
+	t.Run("forwards_structured_data", func(t *testing.T) {
+		sender := &mockNotificationSender{}
+		h := NewNotificationHandler(newTestLogger(), sender)
+		job := makeJob(t, worker.JobTypeNotification, NotificationPayload{
+			UserID:  "user-1",
+			Title:   "Order Updated",
+			Body:    "Your order shipped",
+			Channel: "push",
+			Data: map[string]string{
+				"deep_link": "/orders/ord-99",
+				"order_id":  "ord-99",
+			},
+		})
+
+		err := h.Handle(context.Background(), job)
+		require.NoError(t, err)
+		require.Len(t, sender.sent, 1)
+		assert.Equal(t, port.NotificationMessage{
+			UserID:  "user-1",
+			Title:   "Order Updated",
+			Body:    "Your order shipped",
+			Channel: "push",
+			Data: map[string]string{
+				"deep_link": "/orders/ord-99",
+				"order_id":  "ord-99",
+			},
+		}, sender.sent[0])
+	})
+
 	t.Run("missing_user_id", func(t *testing.T) {
 		h := NewNotificationHandler(newTestLogger(), &mockNotificationSender{})
 		job := makeJob(t, worker.JobTypeNotification, NotificationPayload{
